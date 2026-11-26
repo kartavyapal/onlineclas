@@ -1,0 +1,6 @@
+{
+  "name": "LuminaCourse — AI Video Notes & Mandatory Assessment",
+  "description": "AI-powered video course platform that analyzes lecture videos, writes structured study notes, and enforces a mandatory 10+ question assessment gate before course completion.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

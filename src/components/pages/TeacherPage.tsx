@@ -6,6 +6,7 @@ import {
   ClipboardCheck,
   Plus,
   RotateCcw,
+  Scissors,
   ShieldCheck,
   Trash2,
   Upload,
@@ -14,6 +15,8 @@ import {
 import {
   ClassAssessmentRecord,
   CourseLesson,
+  CoursePurchaseRecord,
+  CoursePurchaseStatus,
   CourseRecord,
   formatGradeLevelLabel,
   formatPriceLabel,
@@ -21,9 +24,13 @@ import {
   SOLE_TEACHER_EMAIL,
   SOLE_TEACHER_NAME,
   StudentDirectoryRecord,
+  TeacherPaymentConfig,
+  TestSubmissionRecord,
 } from '../../types/course';
 import { INITIAL_LESSONS } from '../../data/initialCourse';
 import { TeacherDirectorySection } from '../TeacherDirectorySection';
+import { TeacherTestResultsPanel } from '../TeacherTestResultsPanel';
+import { TeacherPaymentSettingsPanel } from '../TeacherPaymentSettingsPanel';
 
 interface TeacherPageProps {
   courses: CourseRecord[];
@@ -32,13 +39,31 @@ interface TeacherPageProps {
   allVisibleLessons: CourseLesson[];
   hiddenBuiltInIds: string[];
   entries: StudentDirectoryRecord[];
+  testSubmissions: TestSubmissionRecord[];
+  paymentConfig: TeacherPaymentConfig | null;
+  coursePurchases: CoursePurchaseRecord[];
   activeTeacherEmail: string;
   activeTeacherName: string;
   teacherEmails: string[];
   currentTeacherEmail: string;
   currentTeacherUid?: string;
+  onSavePaymentConfig: (config: TeacherPaymentConfig) => Promise<void>;
+  onUpdatePurchaseStatus: (
+    purchase: CoursePurchaseRecord,
+    status: CoursePurchaseStatus,
+    teacherNote?: string
+  ) => Promise<void>;
+  onDeletePurchase: (purchase: CoursePurchaseRecord) => Promise<void>;
   onAddCoTeacher: (targetEmail: string) => Promise<void>;
   onRemoveCoTeacher: (targetEmail: string) => Promise<void>;
+  onShareTestSubmission: (
+    submission: TestSubmissionRecord,
+    updates: {
+      sharedWithStudent: boolean;
+      teacherNote?: string;
+    }
+  ) => Promise<void>;
+  onDeleteTestSubmission: (submission: TestSubmissionRecord) => Promise<void>;
   onOpenCreateCourse: () => void;
   onOpenCreateLiveClass: () => void;
   onOpenCreateAssessment: () => void;
@@ -47,6 +72,7 @@ interface TeacherPageProps {
   onDeleteLiveClass: (liveClass: LiveClassRecord) => Promise<void>;
   onDeleteAssessment: (assessment: ClassAssessmentRecord) => Promise<void>;
   onRemoveLesson: (lesson: CourseLesson) => Promise<void>;
+  onEditLessonTrim: (lesson: CourseLesson) => void;
   onRestoreBuiltInLesson: (lessonId: string) => Promise<void>;
 }
 
@@ -57,13 +83,21 @@ export const TeacherPage: React.FC<TeacherPageProps> = ({
   allVisibleLessons,
   hiddenBuiltInIds,
   entries,
+  testSubmissions,
+  paymentConfig,
+  coursePurchases,
   activeTeacherEmail,
   activeTeacherName = SOLE_TEACHER_NAME,
   teacherEmails,
   currentTeacherEmail,
   currentTeacherUid,
+  onSavePaymentConfig,
+  onUpdatePurchaseStatus,
+  onDeletePurchase,
   onAddCoTeacher,
   onRemoveCoTeacher,
+  onShareTestSubmission,
+  onDeleteTestSubmission,
   onOpenCreateCourse,
   onOpenCreateLiveClass,
   onOpenCreateAssessment,
@@ -72,6 +106,7 @@ export const TeacherPage: React.FC<TeacherPageProps> = ({
   onDeleteLiveClass,
   onDeleteAssessment,
   onRemoveLesson,
+  onEditLessonTrim,
   onRestoreBuiltInLesson,
 }) => {
   const [confirmCourseId, setConfirmCourseId] = useState<string | null>(null);
@@ -215,20 +250,32 @@ export const TeacherPage: React.FC<TeacherPageProps> = ({
                       {lesson.sourceType === 'uploaded_file'
                         ? 'Uploaded File'
                         : lesson.sourceType === 'external_stream'
-                        ? 'Masked Stream'
+                        ? 'Private Stream'
                         : lesson.sourceType === 'local'
                         ? 'Local Upload'
                         : 'Starter Module'}
                     </td>
                     <td className="py-3 px-4 text-right">
-                      <button
-                        type="button"
-                        onClick={() => onRemoveLesson(lesson)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg transition-colors cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Delete Module</span>
-                      </button>
+                      <div className="inline-flex items-center gap-2">
+                        {lesson.isTeacherPublished && (
+                          <button
+                            type="button"
+                            onClick={() => onEditLessonTrim(lesson)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-800 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg transition-colors cursor-pointer"
+                          >
+                            <Scissors className="w-3.5 h-3.5 text-sky-700" aria-hidden="true" />
+                            <span>Cut / Subscribe</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => onRemoveLesson(lesson)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Delete Module</span>
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -314,6 +361,8 @@ export const TeacherPage: React.FC<TeacherPageProps> = ({
                       {formatGradeLevelLabel(item.gradeLevel)} ·{' '}
                       {item.frequency === 'daily'
                         ? `Daily Assessment${item.scheduledDate ? ` (${item.scheduledDate})` : ''}`
+                        : item.frequency === 'module'
+                        ? 'Module Test (80%+ Cert Gate)'
                         : 'Class / Subject Test'}{' '}
                       · {item.questions.length} Questions · Pass {item.passingScorePct}%+
                     </p>
@@ -515,6 +564,24 @@ export const TeacherPage: React.FC<TeacherPageProps> = ({
           })}
         </div>
       </section>
+
+      {/* Bank Account UPI QR Payout & Student Paid Course Unlocks */}
+      <TeacherPaymentSettingsPanel
+        paymentConfig={paymentConfig}
+        purchases={coursePurchases}
+        activeTeacherName={activeTeacherName}
+        onSavePaymentConfig={onSavePaymentConfig}
+        onUpdatePurchaseStatus={onUpdatePurchaseStatus}
+        onDeletePurchase={onDeletePurchase}
+      />
+
+      {/* Student Test Marks Inbox & Teacher Sharing */}
+      <TeacherTestResultsPanel
+        submissions={testSubmissions}
+        activeTeacherName={activeTeacherName}
+        onShareSubmission={onShareTestSubmission}
+        onDeleteSubmission={onDeleteTestSubmission}
+      />
 
       {/* Enrolled Learners Roster */}
       <TeacherDirectorySection

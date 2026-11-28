@@ -22,11 +22,15 @@ import {
   createClassAssessment,
   createLiveClass,
   createPublishedCourse,
+  createTestSubmission,
+  createUpiCoursePurchase,
   deleteClassAssessment,
+  deleteCoursePurchase,
   deleteEmailAccount,
   deleteLiveClass,
   deletePublishedCourse,
   deletePublishedCourseModule,
+  deleteTestSubmission,
   hasPendingLessonWrite,
   publishCourseModule,
   removeCoTeacher,
@@ -35,9 +39,13 @@ import {
   saveAssessmentResult,
   saveFreeCourseRewardClaim,
   saveLessonProgress,
+  saveTeacherPaymentConfig,
   setActiveEmailAccount,
   setBuiltInModuleHidden,
+  shareTestSubmissionWithStudent,
   StoredLessonRecord,
+  subscribeToAllCoursePurchases,
+  subscribeToAllTestSubmissions,
   subscribeToAssessmentResults,
   subscribeToEmailAccounts,
   subscribeToFreeCourseReward,
@@ -47,12 +55,17 @@ import {
   subscribeToPublishedAssessments,
   subscribeToPublishedCourseModules,
   subscribeToPublishedCourses,
+  subscribeToStudentCoursePurchases,
   subscribeToStudentDirectory,
+  subscribeToStudentTestSubmissions,
+  subscribeToTeacherPaymentConfig,
   subscribeToTeacherRoleConfig,
   subscribeToUserProfile,
   syncDirectoryCompletionCounts,
   syncUserProfile,
+  updateCourseModuleTrim,
   updateCoursePricing,
+  updateCoursePurchaseStatus,
   updateLiveClassDetails,
   updateUserGradeLevel,
   updateUserProfileDetails,
@@ -63,9 +76,12 @@ import {
   AssessmentFrequency,
   AssessmentQuestionItem,
   BACKUP_LEVEL_OPTIONS,
+  CERTIFICATE_MIN_PASS_PCT,
   ClaimedFreeCourseReward,
   ClassAssessmentRecord,
   CourseLesson,
+  CoursePurchaseRecord,
+  CoursePurchaseStatus,
   CourseRecord,
   CurrencyCode,
   DEFAULT_COURSE_ID,
@@ -88,8 +104,12 @@ import {
   SOLE_TEACHER_NAME,
   STUDENT_CLASS_OPTIONS,
   StudentDirectoryRecord,
+  TeacherPaymentConfig,
   TeacherRoleConfig,
+  TestSubmissionRecord,
+  TestSubmissionType,
   UserProfileData,
+  VideoCutSegment,
 } from './types/course';
 import { INITIAL_LESSONS } from './data/initialCourse';
 import {
@@ -103,6 +123,7 @@ import {
 import { TopBar } from './components/TopBar';
 import { CompletionGateSection } from './components/CompletionGateSection';
 import { UploadVideoModal } from './components/UploadVideoModal';
+import { EditModuleTrimModal } from './components/EditModuleTrimModal';
 import {
   CreateCourseModal,
   QueuedCourseModuleDraft,
@@ -110,6 +131,7 @@ import {
 import { CreateLiveClassModal } from './components/CreateLiveClassModal';
 import { CreateAssessmentModal } from './components/CreateAssessmentModal';
 import { StudentClassPickerModal } from './components/StudentClassPickerModal';
+import { CourseUnlockModal } from './components/CourseUnlockModal';
 import { CoursesPage } from './components/pages/CoursesPage';
 import { LiveClassesPage } from './components/pages/LiveClassesPage';
 import { ClassroomPage } from './components/pages/ClassroomPage';
@@ -117,6 +139,10 @@ import { ProfilePage } from './components/pages/ProfilePage';
 import { TeacherPage } from './components/pages/TeacherPage';
 import { GuestLandingPage } from './components/GuestLandingPage';
 import { buildAppPath, parseAppLocation } from './utils/urlRouting';
+import {
+  deriveFiveBadgeUnlockNumber,
+  normalizeUnlockNumber,
+} from './utils/badgeUnlockCode';
 
 const STORAGE_KEY = 'luminacourse_progress_v2';
 const GUEST_PROFILE_KEY = 'luminacourse_guest_profile_v1';
@@ -142,6 +168,12 @@ const DEFAULT_COURSE: CourseRecord = {
 interface SavedLessonProgress {
   personalNotes: string;
   completed: boolean;
+  title?: string;
+  moduleTestScore?: number;
+  moduleTestTotal?: number;
+  moduleTestPct?: number;
+  moduleTestPassed?: boolean;
+  moduleTestSubmittedAt?: string;
 }
 
 function createDefaultGuestProfile(): UserProfileData {
@@ -314,14 +346,23 @@ export default function App() {
   >(() => loadLocalAssessments());
   const [claimedFreeCourse, setClaimedFreeCourse] =
     useState<ClaimedFreeCourseReward | null>(() => loadLocalFreeCourseReward());
+  const [studentSubmissions, setStudentSubmissions] = useState<
+    TestSubmissionRecord[]
+  >([]);
+  const [allSubmissions, setAllSubmissions] = useState<TestSubmissionRecord[]>(
+    []
+  );
+  const [paymentConfig, setPaymentConfig] =
+    useState<TeacherPaymentConfig | null>(null);
+  const [studentPurchases, setStudentPurchases] = useState<
+    CoursePurchaseRecord[]
+  >([]);
+  const [allPurchases, setAllPurchases] = useState<CoursePurchaseRecord[]>([]);
 
   const [progressMap, setProgressMap] = useState<
-    Record<string, { personalNotes: string; completed: boolean; title?: string }>
+    Record<string, SavedLessonProgress>
   >(() => {
-    const initial: Record<
-      string,
-      { personalNotes: string; completed: boolean }
-    > = {};
+    const initial: Record<string, SavedLessonProgress> = {};
     for (const l of loadLocalLessons()) {
       initial[l.id] = {
         personalNotes: l.personalNotes,
@@ -341,6 +382,10 @@ export default function App() {
   const [isCreateCourseOpen, setIsCreateCourseOpen] = useState(false);
   const [isCreateLiveClassOpen, setIsCreateLiveClassOpen] = useState(false);
   const [isCreateAssessmentOpen, setIsCreateAssessmentOpen] = useState(false);
+  const [editingTrimLesson, setEditingTrimLesson] =
+    useState<CourseLesson | null>(null);
+  const [unlockModalCourse, setUnlockModalCourse] =
+    useState<CourseRecord | null>(null);
   const [needsOnboardingClassSelection, setNeedsOnboardingClassSelection] =
     useState(false);
   const [savingOnboardingGrade, setSavingOnboardingGrade] = useState(false);
@@ -481,6 +526,18 @@ export default function App() {
     return courses.filter((c) => c.gradeLevel === studentClassGrade);
   }, [courses, isTeacher, studentGoal, studentClassGrade]);
 
+  const allPricedCourses = useMemo<CourseRecord[]>(
+    () => courses.filter((c) => c.price > 0),
+    [courses]
+  );
+
+  const studentSelectableCourses = useMemo<CourseRecord[]>(() => {
+    if (isTeacher) return courses;
+    const seen = new Set(scopedCourses.map((c) => c.courseId));
+    const extras = allPricedCourses.filter((c) => !seen.has(c.courseId));
+    return [...scopedCourses, ...extras];
+  }, [isTeacher, courses, scopedCourses, allPricedCourses]);
+
   const scopedLiveClasses = useMemo<LiveClassRecord[]>(() => {
     if (isTeacher) return liveClasses;
     if (studentGoal === 'backup') {
@@ -498,6 +555,9 @@ export default function App() {
 
   useEffect(() => {
     if (scopedCourses.length === 0) return;
+    if (!isTeacher && allPricedCourses.some((c) => c.courseId === activeCourseId)) {
+      return;
+    }
     const targetGradeCourses =
       !isTeacher && effectiveGradeFilter !== 'all'
         ? scopedCourses.filter((c) => c.gradeLevel === effectiveGradeFilter)
@@ -506,10 +566,10 @@ export default function App() {
     if (!pool.some((c) => c.courseId === activeCourseId)) {
       setActiveCourseId(pool[0].courseId);
     }
-  }, [scopedCourses, isTeacher, effectiveGradeFilter, activeCourseId]);
+  }, [scopedCourses, allPricedCourses, isTeacher, effectiveGradeFilter, activeCourseId]);
 
   const activeCourse =
-    scopedCourses.find((c) => c.courseId === activeCourseId) ||
+    studentSelectableCourses.find((c) => c.courseId === activeCourseId) ||
     scopedCourses[0] ||
     courses[0];
 
@@ -525,6 +585,11 @@ export default function App() {
         courseId: base.courseId || DEFAULT_COURSE_ID,
         personalNotes: prog?.personalNotes ?? base.personalNotes,
         completed: prog?.completed ?? base.completed,
+        moduleTestScore: prog?.moduleTestScore,
+        moduleTestTotal: prog?.moduleTestTotal,
+        moduleTestPct: prog?.moduleTestPct,
+        moduleTestPassed: prog?.moduleTestPassed,
+        moduleTestSubmittedAt: prog?.moduleTestSubmittedAt,
       });
     }
 
@@ -544,11 +609,20 @@ export default function App() {
         posterUrl: '',
         sourceType: pub.sourceType,
         mediaKey: pub.mediaKey,
+        clipStartSec: pub.clipStartSec,
+        cutEndSec: pub.cutEndSec,
+        cutSegments: pub.cutSegments,
+        maskSubscribeOverlay: pub.maskSubscribeOverlay,
         isTeacherPublished: true,
         topicContext: pub.topicContext || pub.subtitle,
         keyTopics: [],
         personalNotes: prog?.personalNotes ?? '',
         completed: prog?.completed ?? false,
+        moduleTestScore: prog?.moduleTestScore,
+        moduleTestTotal: prog?.moduleTestTotal,
+        moduleTestPct: prog?.moduleTestPct,
+        moduleTestPassed: prog?.moduleTestPassed,
+        moduleTestSubmittedAt: prog?.moduleTestSubmittedAt,
       });
     }
 
@@ -559,6 +633,11 @@ export default function App() {
         courseId: loc.courseId || DEFAULT_COURSE_ID,
         personalNotes: prog?.personalNotes ?? loc.personalNotes,
         completed: prog?.completed ?? loc.completed,
+        moduleTestScore: prog?.moduleTestScore,
+        moduleTestTotal: prog?.moduleTestTotal,
+        moduleTestPct: prog?.moduleTestPct,
+        moduleTestPassed: prog?.moduleTestPassed,
+        moduleTestSubmittedAt: prog?.moduleTestSubmittedAt,
       });
     }
 
@@ -567,11 +646,13 @@ export default function App() {
 
   const scopedLessons = useMemo<CourseLesson[]>(() => {
     if (isTeacher) return allVisibleLessons;
-    const allowedCourseIds = new Set(scopedCourses.map((c) => c.courseId));
+    const allowedCourseIds = new Set(
+      studentSelectableCourses.map((c) => c.courseId)
+    );
     return allVisibleLessons.filter((l) =>
       allowedCourseIds.has(l.courseId || DEFAULT_COURSE_ID)
     );
-  }, [allVisibleLessons, isTeacher, scopedCourses]);
+  }, [allVisibleLessons, isTeacher, studentSelectableCourses]);
 
   const lessons = useMemo<CourseLesson[]>(() => {
     const targetId = activeCourse?.courseId || activeCourseId;
@@ -617,6 +698,32 @@ export default function App() {
       ),
     [assessmentResults, scopedCourses, scopedLessons]
   );
+
+  const badgeUnlockNumber = useMemo(() => {
+    if (!currentUser || isTeacher || !badgeSummary.eligibleForFreeCourse) {
+      return null;
+    }
+    return deriveFiveBadgeUnlockNumber(currentUser.uid);
+  }, [currentUser, isTeacher, badgeSummary.eligibleForFreeCourse]);
+
+  const unlockedCourseIds = useMemo(() => {
+    if (isTeacher) {
+      return new Set(courses.map((c) => c.courseId));
+    }
+    const set = new Set<string>();
+    for (const c of courses) {
+      if (c.price <= 0) set.add(c.courseId);
+    }
+    if (claimedFreeCourse?.courseId) {
+      set.add(claimedFreeCourse.courseId);
+    }
+    for (const p of studentPurchases) {
+      if (p.status === 'unlocked' && p.courseId) {
+        set.add(p.courseId);
+      }
+    }
+    return set;
+  }, [isTeacher, courses, claimedFreeCourse, studentPurchases]);
 
   // Public Catalog Summary Listeners (Course Titles/Prices & Live Class Schedule for Advertisement Preview)
   useEffect(() => {
@@ -769,6 +876,12 @@ export default function App() {
         setProgressMap(nextMap);
         setAssessmentResults(loadLocalAssessments());
         setClaimedFreeCourse(loadLocalFreeCourseReward());
+        setStudentSubmissions([]);
+        setAllSubmissions([]);
+        setPaymentConfig(null);
+        setStudentPurchases([]);
+        setAllPurchases([]);
+        setUnlockModalCourse(null);
         setUserProfile(loadGuestProfile());
         setEmailAccounts(loadGuestEmails());
         setStudentDirectory([]);
@@ -859,10 +972,12 @@ export default function App() {
     }
   }, [authReady, currentUser, teacherRoleConfig.teacherEmails, userProfile.uid, userProfile.role]);
 
-  // Firestore Teacher Directory Listener (ONLY for active teacher)
+  // Firestore Teacher Directory, Payments & Test Marks Inbox Listener (ONLY for active teacher)
   useEffect(() => {
     if (!authReady || !currentUser || !isTeacher) {
       setStudentDirectory([]);
+      setAllSubmissions([]);
+      setAllPurchases([]);
       return;
     }
 
@@ -871,8 +986,55 @@ export default function App() {
       (err) => setSyncError(err.message)
     );
 
-    return () => unsubDirectory();
+    const unsubAllSubs = subscribeToAllTestSubmissions(
+      (subs) => setAllSubmissions(subs),
+      (err) => setSyncError(err.message)
+    );
+
+    const unsubAllPurchases = subscribeToAllCoursePurchases(
+      (purchases) => setAllPurchases(purchases),
+      (err) => setSyncError(err.message)
+    );
+
+    return () => {
+      unsubDirectory();
+      unsubAllSubs();
+      unsubAllPurchases();
+    };
   }, [authReady, currentUser, isTeacher]);
+
+  // Firestore Payment Config, Student Purchases & Student Test Submissions Listeners
+  useEffect(() => {
+    if (!authReady || !currentUser) {
+      setStudentSubmissions([]);
+      setStudentPurchases([]);
+      setPaymentConfig(null);
+      return;
+    }
+
+    const unsubStudentSubs = subscribeToStudentTestSubmissions(
+      currentUser.uid,
+      (subs) => setStudentSubmissions(subs),
+      (err) => setSyncError(err.message)
+    );
+
+    const unsubPayConfig = subscribeToTeacherPaymentConfig(
+      (cfg) => setPaymentConfig(cfg),
+      (err) => setSyncError(err.message)
+    );
+
+    const unsubStudentPurchases = subscribeToStudentCoursePurchases(
+      currentUser.uid,
+      (purchases) => setStudentPurchases(purchases),
+      (err) => setSyncError(err.message)
+    );
+
+    return () => {
+      unsubStudentSubs();
+      unsubPayConfig();
+      unsubStudentPurchases();
+    };
+  }, [authReady, currentUser]);
 
   // Firestore Real-Time Per-User Progress Listener
   useEffect(() => {
@@ -902,15 +1064,17 @@ export default function App() {
         }
 
         setProgressMap((prev) => {
-          const next: Record<
-            string,
-            { personalNotes: string; completed: boolean }
-          > = { ...prev };
+          const next: Record<string, SavedLessonProgress> = { ...prev };
           for (const [docId, rec] of Object.entries(records)) {
             if (hasPendingLessonWrite(currentUser.uid, docId)) continue;
             next[docId] = {
               personalNotes: rec.personalNotes,
               completed: rec.completed,
+              moduleTestScore: rec.moduleTestScore,
+              moduleTestTotal: rec.moduleTestTotal,
+              moduleTestPct: rec.moduleTestPct,
+              moduleTestPassed: rec.moduleTestPassed,
+              moduleTestSubmittedAt: rec.moduleTestSubmittedAt,
             };
           }
           return next;
@@ -1279,6 +1443,10 @@ export default function App() {
     title: string;
     subtitle: string;
     file: File;
+    clipStartSec?: number;
+    cutEndSec?: number;
+    cutSegments?: VideoCutSegment[];
+    maskSubscribeOverlay?: boolean;
   }) => {
     if (!currentUser || !isTeacher) {
       throw new Error('Only the course teacher can publish shared videos.');
@@ -1292,6 +1460,10 @@ export default function App() {
       sourceType: 'uploaded_file',
       mediaUrl: uploaded.mediaUrl,
       durationLabel: `${(uploaded.sizeBytes / (1024 * 1024)).toFixed(1)} MB · Uploaded Video`,
+      clipStartSec: data.clipStartSec,
+      cutEndSec: data.cutEndSec,
+      cutSegments: data.cutSegments,
+      maskSubscribeOverlay: data.maskSubscribeOverlay,
     });
     setActiveLessonId(created.moduleId);
     navigateToPage('classroom');
@@ -1302,6 +1474,10 @@ export default function App() {
     title: string;
     subtitle: string;
     mediaKey: string;
+    clipStartSec?: number;
+    cutEndSec?: number;
+    cutSegments?: VideoCutSegment[];
+    maskSubscribeOverlay?: boolean;
   }) => {
     if (!currentUser || !isTeacher) {
       throw new Error('Only the course teacher can publish shared videos.');
@@ -1313,6 +1489,10 @@ export default function App() {
       subtitle: data.subtitle,
       sourceType: 'external_stream',
       mediaKey: data.mediaKey,
+      clipStartSec: data.clipStartSec,
+      cutEndSec: data.cutEndSec,
+      cutSegments: data.cutSegments,
+      maskSubscribeOverlay: data.maskSubscribeOverlay,
     });
     setActiveLessonId(created.moduleId);
     navigateToPage('classroom');
@@ -1363,6 +1543,10 @@ export default function App() {
           subtitle: mod.subtitle,
           sourceType: 'external_stream',
           mediaKey: mod.mediaKey,
+          clipStartSec: mod.clipStartSec,
+          cutEndSec: mod.cutEndSec,
+          cutSegments: mod.cutSegments,
+          maskSubscribeOverlay: mod.maskSubscribeOverlay,
         });
         if (!firstModuleId) firstModuleId = createdMod.moduleId;
       }
@@ -1443,6 +1627,7 @@ export default function App() {
     frequency: AssessmentFrequency;
     scheduledDate?: string;
     courseId?: string;
+    moduleId?: string;
     passingScorePct: number;
     questions: AssessmentQuestionItem[];
   }) => {
@@ -1602,8 +1787,14 @@ export default function App() {
     setProgressMap((prev) => ({
       ...prev,
       [activeLesson.id]: {
+        ...(prev[activeLesson.id] || {}),
         personalNotes: clean,
         completed: activeLesson.completed,
+        moduleTestScore: activeLesson.moduleTestScore,
+        moduleTestTotal: activeLesson.moduleTestTotal,
+        moduleTestPct: activeLesson.moduleTestPct,
+        moduleTestPassed: activeLesson.moduleTestPassed,
+        moduleTestSubmittedAt: activeLesson.moduleTestSubmittedAt,
       },
     }));
     persistLessonIfSignedIn({
@@ -1613,13 +1804,19 @@ export default function App() {
   };
 
   const handleToggleComplete = () => {
-    if (!activeLesson) return;
+    if (!activeLesson || !isTeacher) return;
     const nextCompleted = !activeLesson.completed;
     setProgressMap((prev) => ({
       ...prev,
       [activeLesson.id]: {
+        ...(prev[activeLesson.id] || {}),
         personalNotes: activeLesson.personalNotes,
         completed: nextCompleted,
+        moduleTestScore: activeLesson.moduleTestScore,
+        moduleTestTotal: activeLesson.moduleTestTotal,
+        moduleTestPct: activeLesson.moduleTestPct,
+        moduleTestPassed: activeLesson.moduleTestPassed,
+        moduleTestSubmittedAt: activeLesson.moduleTestSubmittedAt,
       },
     }));
     persistLessonIfSignedIn({
@@ -1627,6 +1824,98 @@ export default function App() {
       completed: nextCompleted,
       completedAt: nextCompleted ? new Date().toISOString() : undefined,
     });
+  };
+
+  const handleSubmitModuleTest = async (
+    lesson: CourseLesson,
+    result: {
+      testId: string;
+      testTitle: string;
+      score: number;
+      total: number;
+      scorePct: number;
+      passed: boolean;
+    }
+  ) => {
+    const submittedAt = new Date().toISOString();
+    const alreadyPassed = Boolean(
+      lesson.moduleTestPassed &&
+        (lesson.moduleTestPct || 0) >= CERTIFICATE_MIN_PASS_PCT
+    );
+    const nextPassed = alreadyPassed || result.passed;
+    const nextCompleted = Boolean(lesson.completed) || nextPassed;
+    const bestPct = Math.max(lesson.moduleTestPct || 0, result.scorePct);
+    const keepPreviousBestScore =
+      alreadyPassed &&
+      typeof lesson.moduleTestScore === 'number' &&
+      (lesson.moduleTestPct || 0) > result.scorePct;
+
+    const nextScore = keepPreviousBestScore
+      ? lesson.moduleTestScore!
+      : result.score;
+    const nextTotal = keepPreviousBestScore
+      ? lesson.moduleTestTotal || result.total
+      : result.total;
+
+    setProgressMap((prev) => ({
+      ...prev,
+      [lesson.id]: {
+        ...(prev[lesson.id] || {}),
+        personalNotes: lesson.personalNotes,
+        completed: nextCompleted,
+        moduleTestScore: nextScore,
+        moduleTestTotal: nextTotal,
+        moduleTestPct: bestPct,
+        moduleTestPassed: nextPassed,
+        moduleTestSubmittedAt: submittedAt,
+      },
+    }));
+
+    persistLessonIfSignedIn({
+      ...lesson,
+      completed: nextCompleted,
+      completedAt: nextCompleted ? submittedAt : undefined,
+      moduleTestScore: nextScore,
+      moduleTestTotal: nextTotal,
+      moduleTestPct: bestPct,
+      moduleTestPassed: nextPassed,
+      moduleTestSubmittedAt: submittedAt,
+    });
+
+    if (currentUser && !isTeacher) {
+      const targetCourse = courses.find(
+        (c) => c.courseId === (lesson.courseId || activeCourseId)
+      );
+      await createTestSubmission(currentUser.uid, {
+        studentName: userProfile.displayName || 'Student',
+        gradeLevel: userProfile.gradeLevel || 'class-10',
+        testType: 'module',
+        testId: result.testId,
+        testTitle: result.testTitle,
+        courseId: lesson.courseId || activeCourseId,
+        courseTitle: targetCourse?.title || activeCourse?.title,
+        moduleId: lesson.id,
+        moduleTitle: lesson.title,
+        score: result.score,
+        total: result.total,
+        scorePct: result.scorePct,
+        passed: result.passed,
+      });
+    }
+
+    if (isTeacher) {
+      showNotice(
+        `Preview Module Test "${lesson.title}": ${result.score}/${result.total} (${result.scorePct}%).`
+      );
+    } else if (result.passed) {
+      showNotice(
+        `Module Test passed (80%+ Qualified)! Marks sent to your Teacher and "${lesson.title}" is now complete.`
+      );
+    } else {
+      showNotice(
+        `Module Test sent to your Teacher, but you need ${CERTIFICATE_MIN_PASS_PCT}%+ to complete "${lesson.title}" and qualify for the Certificate.`
+      );
+    }
   };
 
   const handleResetProgress = async () => {
@@ -1657,7 +1946,10 @@ export default function App() {
     showNotice(`Reset progress for "${activeCourse.title}".`);
   };
 
-  const handleSubmitAssessment = async (result: AssessmentResultRecord) => {
+  const handleSubmitAssessment = async (
+    result: AssessmentResultRecord,
+    frequency?: AssessmentFrequency
+  ) => {
     setAssessmentResults((prev) => {
       const next = { ...prev, [result.courseId]: result };
       if (!currentUser) {
@@ -1672,6 +1964,29 @@ export default function App() {
 
     if (currentUser) {
       await saveAssessmentResult(currentUser.uid, result);
+      if (!isTeacher) {
+        const testType: TestSubmissionType =
+          frequency === 'daily'
+            ? 'daily'
+            : frequency === 'class'
+            ? 'class'
+            : frequency === 'module'
+            ? 'module'
+            : 'course';
+        await createTestSubmission(currentUser.uid, {
+          studentName: userProfile.displayName || 'Student',
+          gradeLevel: userProfile.gradeLevel || 'class-10',
+          testType,
+          testId: result.courseId,
+          testTitle: result.courseTitle,
+          courseId: testType === 'course' ? result.courseId : undefined,
+          courseTitle: testType === 'course' ? result.courseTitle : undefined,
+          score: result.score,
+          total: result.total,
+          scorePct: result.scorePct,
+          passed: result.passed,
+        });
+      }
     }
 
     if (isTeacher) {
@@ -1680,30 +1995,72 @@ export default function App() {
       );
     } else if (result.passed) {
       showNotice(
-        `Passed "${result.courseTitle}" assessment (${result.scorePct}%)!`
+        `Passed "${result.courseTitle}" (80%+ Qualified)! Marks sent to your Teacher.`
       );
     } else {
       showNotice(
-        `Scored ${result.scorePct}% on "${result.courseTitle}". Aim for 80%+ to master this module.`
+        `Submitted "${result.courseTitle}" to your Teacher. Aim for 80%+ and retake anytime.`
       );
     }
   };
 
-  const handleClaimFreeCourse = async (course: CourseRecord) => {
-    if (
-      isTeacher ||
-      !badgeSummary.eligibleForFreeCourse ||
-      course.price <= 0 ||
-      claimedFreeCourse
-    ) {
-      return;
+  const handleShareTestSubmission = async (
+    submission: TestSubmissionRecord,
+    updates: {
+      sharedWithStudent: boolean;
+      teacherNote?: string;
     }
+  ) => {
+    if (!currentUser || !isTeacher) return;
+    await shareTestSubmissionWithStudent(submission.submissionId, {
+      sharedWithStudent: updates.sharedWithStudent,
+      teacherNote: updates.teacherNote,
+      sharedBy: userProfile.displayName || teacherRoleConfig.teacherName,
+    });
+    showNotice(
+      updates.sharedWithStudent
+        ? `Shared ${submission.studentName}'s marks (${submission.score}/${submission.total} · ${submission.scorePct}%) with the student.`
+        : `Hidden shared marks for ${submission.studentName}.`
+    );
+  };
+
+  const handleDeleteTestSubmission = async (
+    submission: TestSubmissionRecord
+  ) => {
+    if (!currentUser || !isTeacher) return;
+    await deleteTestSubmission(submission.submissionId);
+    showNotice(`Deleted submission record from ${submission.studentName}.`);
+  };
+
+  const handleUnlockWithBadgeNumber = async (
+    course: CourseRecord,
+    enteredNumber: string
+  ) => {
+    if (isTeacher || course.price <= 0) return;
+    if (!badgeSummary.eligibleForFreeCourse || !badgeUnlockNumber) {
+      throw new Error(
+        'You need at least 5 Achievement Badges before receiving a 5-Badge Unlock Number.'
+      );
+    }
+    if (claimedFreeCourse) {
+      throw new Error(
+        `You already unlocked "${claimedFreeCourse.courseTitle}" with your 5-Badge Unlock Number.`
+      );
+    }
+    const cleaned = normalizeUnlockNumber(enteredNumber);
+    if (cleaned !== badgeUnlockNumber) {
+      throw new Error(
+        'The unlock number you entered does not match your personal 5-Badge Unlock Number.'
+      );
+    }
+
     const reward: ClaimedFreeCourseReward = {
       courseId: course.courseId,
       courseTitle: course.title,
       originalPrice: course.price,
       currency: course.currency,
       unlockedCount: badgeSummary.unlockedCount,
+      unlockCode: badgeUnlockNumber,
       claimedAt: new Date().toISOString(),
     };
 
@@ -1717,12 +2074,68 @@ export default function App() {
         // Ignore storage quota issues
       }
     }
+    setActiveCourseId(course.courseId);
+    navigateToPage('classroom', { courseId: course.courseId, lessonId: '' });
     showNotice(
-      `Congratulations! Claimed "${course.title}" (${formatPriceLabel(
+      `5-Badge Unlock Number verified! "${course.title}" (${formatPriceLabel(
         course.price,
         course.currency
-      )}) completely FREE with your ${badgeSummary.unlockedCount} Achievements!`
+      )}) is now unlocked FREE.`
     );
+  };
+
+  const handlePayWithUpiQr = async (
+    course: CourseRecord,
+    utrReference: string
+  ) => {
+    if (!currentUser || isTeacher || course.price <= 0) return;
+    const created = await createUpiCoursePurchase(currentUser.uid, {
+      studentName: userProfile.displayName || 'Student',
+      courseId: course.courseId,
+      courseTitle: course.title,
+      amount: course.price,
+      currency: course.currency,
+      utrReference,
+      payeeUpiId: paymentConfig?.upiId,
+    });
+    setActiveCourseId(course.courseId);
+    navigateToPage('classroom', { courseId: course.courseId, lessonId: '' });
+    showNotice(
+      `Payment recorded (UTR: ${created.utrReference})! "${course.title}" is now unlocked.`
+    );
+  };
+
+  const handleSavePaymentConfig = async (config: TeacherPaymentConfig) => {
+    if (!currentUser || !isTeacher) {
+      throw new Error('Only an active Teacher can save Bank UPI QR settings.');
+    }
+    const saved = await saveTeacherPaymentConfig(currentUser.uid, config);
+    setPaymentConfig(saved);
+    showNotice(`Saved Bank UPI QR (${saved.upiId}) for student course payments.`);
+  };
+
+  const handleUpdatePurchaseStatus = async (
+    purchase: CoursePurchaseRecord,
+    status: CoursePurchaseStatus,
+    teacherNote?: string
+  ) => {
+    if (!currentUser || !isTeacher) return;
+    await updateCoursePurchaseStatus(purchase.purchaseId, {
+      status,
+      teacherNote,
+      verifiedBy: userProfile.displayName || teacherRoleConfig.teacherName,
+    });
+    showNotice(
+      status === 'unlocked'
+        ? `Restored course access for ${purchase.studentName} (${purchase.courseTitle}).`
+        : `Paused course access for ${purchase.studentName} (${purchase.courseTitle}).`
+    );
+  };
+
+  const handleDeletePurchase = async (purchase: CoursePurchaseRecord) => {
+    if (!currentUser || !isTeacher) return;
+    await deleteCoursePurchase(purchase.purchaseId);
+    showNotice(`Removed payment record from ${purchase.studentName}.`);
   };
 
   if (!authReady) {
@@ -1894,6 +2307,7 @@ export default function App() {
         {activePage === 'courses' && (
           <CoursesPage
             courses={scopedCourses}
+            allPricedCourses={allPricedCourses}
             activeCourse={activeCourse}
             activeCourseLessons={lessons}
             selectedGrade={effectiveGradeFilter}
@@ -1906,7 +2320,15 @@ export default function App() {
             unlockedBadgeCount={badgeSummary.unlockedCount}
             eligibleForFreeCourse={badgeSummary.eligibleForFreeCourse}
             claimedFreeCourse={claimedFreeCourse}
-            onClaimFreeCourse={handleClaimFreeCourse}
+            badgeUnlockNumber={badgeUnlockNumber}
+            unlockedCourseIds={unlockedCourseIds}
+            paymentConfig={paymentConfig}
+            onOpenUnlockCourse={(course) => {
+              if (!isTeacher) setUnlockModalCourse(course);
+            }}
+            onOpenTeacherPayments={
+              isTeacher ? () => navigateToPage('teacher') : undefined
+            }
             onOpenCompletionBadges={() => navigateToPage('completion')}
             onSelectCourse={(courseId) => setActiveCourseId(courseId)}
             onSelectCourseAndOpenClassroom={(courseId) => {
@@ -1914,6 +2336,14 @@ export default function App() {
               navigateToPage('classroom', { courseId, lessonId: '' });
             }}
             onOpenLessonInClassroom={(lessonId) => {
+              if (
+                !isTeacher &&
+                activeCourse.price > 0 &&
+                !unlockedCourseIds.has(activeCourse.courseId)
+              ) {
+                setUnlockModalCourse(activeCourse);
+                return;
+              }
               setActiveLessonId(lessonId);
               navigateToPage('classroom', {
                 courseId: activeCourse.courseId,
@@ -1960,7 +2390,7 @@ export default function App() {
         {activePage === 'classroom' && (
           <ClassroomPage
             activeCourse={activeCourse}
-            courses={scopedCourses}
+            courses={studentSelectableCourses}
             lessons={lessons}
             activeLesson={activeLesson}
             activeLessonId={activeLessonId}
@@ -1988,10 +2418,24 @@ export default function App() {
             onStreamProgress={handleStreamProgress}
             onToggleComplete={handleToggleComplete}
             onSavePersonalNotes={handleSavePersonalNotes}
+            teacherAssessments={teacherAssessments}
+            studentSubmissions={studentSubmissions}
+            onSubmitModuleTest={handleSubmitModuleTest}
             isTeacher={isTeacher}
             activeTeacherName={teacherRoleConfig.teacherName}
             claimedFreeCourse={claimedFreeCourse}
+            isCourseUnlocked={unlockedCourseIds.has(activeCourse.courseId)}
+            unlockedBadgeCount={badgeSummary.unlockedCount}
+            eligibleForFreeCourse={badgeSummary.eligibleForFreeCourse}
+            badgeUnlockNumber={badgeUnlockNumber}
+            paymentConfig={paymentConfig}
+            onOpenUnlockCourse={(course) => {
+              if (!isTeacher) setUnlockModalCourse(course);
+            }}
             onRemoveLesson={handleRemoveLesson}
+            onEditLessonTrim={(lesson) => {
+              if (isTeacher) setEditingTrimLesson(lesson);
+            }}
             onBackToCourses={() => navigateToPage('courses')}
             onOpenCompletion={() => navigateToPage('completion')}
             onOpenUploadVideo={() => {
@@ -2008,13 +2452,14 @@ export default function App() {
             courseTitle={activeCourse.title}
             courseTrack={activeCourse.track}
             activeCourse={activeCourse}
-            courses={scopedCourses}
+            courses={studentSelectableCourses}
             activeCourseId={activeCourse.courseId}
             onSelectCourse={(courseId) => setActiveCourseId(courseId)}
             lessons={lessons}
             allLessons={scopedLessons}
             watchedPercentMap={watchedPercentMap}
             assessmentResults={assessmentResults}
+            studentSubmissions={studentSubmissions}
             getCourseStats={getCourseStats}
             onSubmitAssessment={handleSubmitAssessment}
             onOpenProfileBadges={() => navigateToPage('profile')}
@@ -2036,6 +2481,10 @@ export default function App() {
             activeTeacherName={teacherRoleConfig.teacherName}
             currentProfession={userProfile.currentProfession}
             previousProfession={userProfile.previousProfession}
+            unlockedCourseIds={unlockedCourseIds}
+            onOpenUnlockCourse={(course) => {
+              if (!isTeacher) setUnlockModalCourse(course);
+            }}
             onOpenLesson={(lessonId) => {
               setActiveLessonId(lessonId);
               navigateToPage('classroom');
@@ -2053,11 +2502,17 @@ export default function App() {
             authBusy={authBusy}
             activeTeacherName={teacherRoleConfig.teacherName}
             assessmentResults={assessmentResults}
+            studentSubmissions={studentSubmissions}
             courses={scopedCourses}
+            allPricedCourses={allPricedCourses}
             allLessons={scopedLessons}
             getCourseStats={getCourseStats}
             claimedFreeCourse={claimedFreeCourse}
-            onClaimFreeCourse={handleClaimFreeCourse}
+            badgeUnlockNumber={badgeUnlockNumber}
+            studentPurchases={studentPurchases}
+            onOpenUnlockCourse={(course) => {
+              if (!isTeacher) setUnlockModalCourse(course);
+            }}
             onOpenCourse={(courseId) => {
               setActiveCourseId(courseId);
               navigateToPage('classroom', { courseId, lessonId: '' });
@@ -2080,13 +2535,21 @@ export default function App() {
             allVisibleLessons={allVisibleLessons}
             hiddenBuiltInIds={hiddenBuiltInIds}
             entries={studentDirectory}
+            testSubmissions={allSubmissions}
+            paymentConfig={paymentConfig}
+            coursePurchases={allPurchases}
             activeTeacherEmail={teacherRoleConfig.teacherEmail}
             activeTeacherName={teacherRoleConfig.teacherName}
             teacherEmails={teacherRoleConfig.teacherEmails}
             currentTeacherEmail={currentUser.email || ''}
             currentTeacherUid={currentUser.uid}
+            onSavePaymentConfig={handleSavePaymentConfig}
+            onUpdatePurchaseStatus={handleUpdatePurchaseStatus}
+            onDeletePurchase={handleDeletePurchase}
             onAddCoTeacher={handleAddCoTeacher}
             onRemoveCoTeacher={handleRemoveCoTeacher}
+            onShareTestSubmission={handleShareTestSubmission}
+            onDeleteTestSubmission={handleDeleteTestSubmission}
             onOpenCreateCourse={() => setIsCreateCourseOpen(true)}
             onOpenCreateLiveClass={() => setIsCreateLiveClassOpen(true)}
             onOpenCreateAssessment={() => setIsCreateAssessmentOpen(true)}
@@ -2095,6 +2558,7 @@ export default function App() {
             onDeleteLiveClass={handleDeleteLiveClass}
             onDeleteAssessment={handleDeleteAssessment}
             onRemoveLesson={handleRemoveLesson}
+            onEditLessonTrim={(lesson) => setEditingTrimLesson(lesson)}
             onRestoreBuiltInLesson={handleRestoreBuiltInLesson}
           />
         )}
@@ -2126,9 +2590,42 @@ export default function App() {
             isOpen={isCreateAssessmentOpen}
             onClose={() => setIsCreateAssessmentOpen(false)}
             courses={courses}
+            lessons={allVisibleLessons}
             onCreateAssessment={handleCreateAssessment}
           />
+          <EditModuleTrimModal
+            lesson={editingTrimLesson}
+            onClose={() => setEditingTrimLesson(null)}
+            onSaveTrim={async (moduleId, updates) => {
+              await updateCourseModuleTrim(moduleId, updates);
+              showNotice('Updated video cut & Like/Subscribe mask settings.');
+            }}
+          />
         </>
+      )}
+
+      {!isTeacher && (
+        <CourseUnlockModal
+          course={unlockModalCourse}
+          isOpen={Boolean(unlockModalCourse)}
+          onClose={() => setUnlockModalCourse(null)}
+          activeTeacherName={teacherRoleConfig.teacherName}
+          paymentConfig={paymentConfig}
+          unlockedBadgeCount={badgeSummary.unlockedCount}
+          eligibleForFreeCourse={badgeSummary.eligibleForFreeCourse}
+          claimedFreeCourse={claimedFreeCourse}
+          badgeUnlockNumber={badgeUnlockNumber}
+          existingPurchase={
+            unlockModalCourse
+              ? studentPurchases.find(
+                  (p) => p.courseId === unlockModalCourse.courseId
+                )
+              : undefined
+          }
+          onUnlockWithBadgeNumber={handleUnlockWithBadgeNumber}
+          onPayWithUpiQr={handlePayWithUpiQr}
+          onOpenBadgesPage={() => navigateToPage('profile')}
+        />
       )}
 
       <StudentClassPickerModal

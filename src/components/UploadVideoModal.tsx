@@ -1,6 +1,8 @@
 import React, { useRef, useState } from 'react';
-import { Film, Link2, Upload, X, AlertCircle } from 'lucide-react';
+import { Film, Link2, Scissors, Upload, X, AlertCircle } from 'lucide-react';
 import { extractExternalMediaKey } from '../services/courseSync';
+import { VideoCutSegment } from '../types/course';
+import { parseCutSegmentsInput } from '../utils/videoTrim';
 
 interface UploadVideoModalProps {
   isOpen: boolean;
@@ -12,11 +14,19 @@ interface UploadVideoModalProps {
     title: string;
     subtitle: string;
     file: File;
+    clipStartSec?: number;
+    cutEndSec?: number;
+    cutSegments?: VideoCutSegment[];
+    maskSubscribeOverlay?: boolean;
   }) => Promise<void>;
   onPublishStreamLesson: (data: {
     title: string;
     subtitle: string;
     mediaKey: string;
+    clipStartSec?: number;
+    cutEndSec?: number;
+    cutSegments?: VideoCutSegment[];
+    maskSubscribeOverlay?: boolean;
   }) => Promise<void>;
 }
 
@@ -41,11 +51,19 @@ export const UploadVideoModal: React.FC<UploadVideoModalProps> = ({
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [customTitle, setCustomTitle] = useState('');
   const [customSubtitle, setCustomSubtitle] = useState('');
+  const [clipStartSec, setClipStartSec] = useState('0');
+  const [cutEndSec, setCutEndSec] = useState('0');
+  const [cutRangesText, setCutRangesText] = useState('');
+  const [maskSubscribeOverlay, setMaskSubscribeOverlay] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   React.useEffect(() => {
     if (!isOpen) return;
-    setMode(isTeacher ? 'file' : 'file');
+    setMode('file');
+    setClipStartSec('0');
+    setCutEndSec('0');
+    setCutRangesText('');
+    setMaskSubscribeOverlay(false);
     setError(null);
   }, [isOpen, isTeacher]);
 
@@ -86,12 +104,22 @@ export const UploadVideoModal: React.FC<UploadVideoModalProps> = ({
       return;
     }
 
+    const parsedRanges = parseCutSegmentsInput(cutRangesText);
+    if (parsedRanges.error) {
+      setError(parsedRanges.error);
+      return;
+    }
+
     setPublishing(true);
     try {
       await onPublishUploadedVideoLesson({
         title,
         subtitle,
         file: selectedFile,
+        clipStartSec: Math.max(0, Math.min(7200, Math.trunc(Number(clipStartSec) || 0))),
+        cutEndSec: Math.max(0, Math.min(7200, Math.trunc(Number(cutEndSec) || 0))),
+        cutSegments: parsedRanges.segments,
+        maskSubscribeOverlay,
       });
       setSelectedFile(null);
       setCustomTitle('');
@@ -122,6 +150,11 @@ export const UploadVideoModal: React.FC<UploadVideoModalProps> = ({
       setError('Please enter a lecture title for students.');
       return;
     }
+    const parsedRanges = parseCutSegmentsInput(cutRangesText);
+    if (parsedRanges.error) {
+      setError(parsedRanges.error);
+      return;
+    }
     setPublishing(true);
     try {
       await onPublishStreamLesson({
@@ -129,6 +162,10 @@ export const UploadVideoModal: React.FC<UploadVideoModalProps> = ({
         subtitle:
           streamSubtitle.trim() || 'Course lecture module published by teacher',
         mediaKey,
+        clipStartSec: Math.max(0, Math.min(7200, Math.trunc(Number(clipStartSec) || 0))),
+        cutEndSec: Math.max(0, Math.min(7200, Math.trunc(Number(cutEndSec) || 0))),
+        cutSegments: parsedRanges.segments,
+        maskSubscribeOverlay,
       });
       setYoutubeUrl('');
       setStreamTitle('');
@@ -151,8 +188,8 @@ export const UploadVideoModal: React.FC<UploadVideoModalProps> = ({
       aria-modal="true"
       aria-labelledby="upload-modal-title"
     >
-      <div className="w-full max-w-lg bg-white border border-slate-200 rounded-xl shadow-xl overflow-hidden">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
+      <div className="w-full max-w-lg max-h-[90vh] bg-white border border-slate-200 rounded-xl shadow-xl overflow-hidden flex flex-col">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 shrink-0">
           <div>
             <h2
               id="upload-modal-title"
@@ -174,13 +211,15 @@ export const UploadVideoModal: React.FC<UploadVideoModalProps> = ({
           </button>
         </div>
 
-        <div className="p-6 space-y-5">
+        <div className="p-6 space-y-5 overflow-y-auto">
           {isTeacher && (
             <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-lg">
               <button
                 type="button"
                 onClick={() => {
                   setMode('file');
+                  setCutEndSec('0');
+                  setMaskSubscribeOverlay(false);
                   setError(null);
                 }}
                 className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
@@ -196,6 +235,8 @@ export const UploadVideoModal: React.FC<UploadVideoModalProps> = ({
                 type="button"
                 onClick={() => {
                   setMode('youtube');
+                  setCutEndSec((prev) => (prev === '0' ? '10' : prev));
+                  setMaskSubscribeOverlay(true);
                   setError(null);
                 }}
                 className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
@@ -278,6 +319,74 @@ export const UploadVideoModal: React.FC<UploadVideoModalProps> = ({
                   placeholder="Key topics covered in this lecture"
                   className="w-full px-3.5 py-2.5 text-sm text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-600"
                 />
+              </div>
+
+              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-lg space-y-3">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+                  <Scissors className="w-3.5 h-3.5 text-sky-700" aria-hidden="true" />
+                  <span>Cut &amp; Hide &ldquo;Like &amp; Subscribe&rdquo; (Stealth Mode Active)</span>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label
+                      htmlFor="yt-trim-start"
+                      className="block text-[11px] font-medium text-slate-700 mb-1"
+                    >
+                      Skip Intro (sec)
+                    </label>
+                    <input
+                      id="yt-trim-start"
+                      type="number"
+                      min={0}
+                      max={7200}
+                      value={clipStartSec}
+                      onChange={(e) => setClipStartSec(e.target.value)}
+                      className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-sky-600"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="yt-trim-end"
+                      className="block text-[11px] font-medium text-slate-700 mb-1"
+                    >
+                      Cut End Outro (sec)
+                    </label>
+                    <input
+                      id="yt-trim-end"
+                      type="number"
+                      min={0}
+                      max={7200}
+                      value={cutEndSec}
+                      onChange={(e) => setCutEndSec(e.target.value)}
+                      className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-sky-600"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label
+                    htmlFor="yt-cut-ranges"
+                    className="block text-[11px] font-medium text-slate-700 mb-1"
+                  >
+                    Cut Middle Segments (optional, e.g. 02:10-02:25)
+                  </label>
+                  <input
+                    id="yt-cut-ranges"
+                    type="text"
+                    value={cutRangesText}
+                    onChange={(e) => setCutRangesText(e.target.value)}
+                    placeholder="02:10-02:25, 08:40-08:55"
+                    className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-sky-600"
+                  />
+                </div>
+                <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={maskSubscribeOverlay}
+                    onChange={(e) => setMaskSubscribeOverlay(e.target.checked)}
+                    className="rounded border-slate-300 text-sky-700 focus:ring-sky-600"
+                  />
+                  <span>Hide bottom &ldquo;Like &amp; Subscribe&rdquo; banners &amp; watermarks</span>
+                </label>
               </div>
 
               <div className="flex items-center justify-end gap-3 pt-2 border-t border-slate-200">
@@ -378,6 +487,74 @@ export const UploadVideoModal: React.FC<UploadVideoModalProps> = ({
                     </>
                   )}
                 </button>
+              </div>
+
+              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-lg space-y-3">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+                  <Scissors className="w-3.5 h-3.5 text-sky-700" aria-hidden="true" />
+                  <span>Cut &amp; Hide &ldquo;Like &amp; Subscribe&rdquo; Parts (Optional)</span>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label
+                      htmlFor="file-trim-start"
+                      className="block text-[11px] font-medium text-slate-700 mb-1"
+                    >
+                      Skip Intro (sec)
+                    </label>
+                    <input
+                      id="file-trim-start"
+                      type="number"
+                      min={0}
+                      max={7200}
+                      value={clipStartSec}
+                      onChange={(e) => setClipStartSec(e.target.value)}
+                      className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-sky-600"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="file-trim-end"
+                      className="block text-[11px] font-medium text-slate-700 mb-1"
+                    >
+                      Cut End Outro (sec)
+                    </label>
+                    <input
+                      id="file-trim-end"
+                      type="number"
+                      min={0}
+                      max={7200}
+                      value={cutEndSec}
+                      onChange={(e) => setCutEndSec(e.target.value)}
+                      className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-sky-600"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label
+                    htmlFor="file-cut-ranges"
+                    className="block text-[11px] font-medium text-slate-700 mb-1"
+                  >
+                    Cut Middle Segments (optional, e.g. 02:10-02:25)
+                  </label>
+                  <input
+                    id="file-cut-ranges"
+                    type="text"
+                    value={cutRangesText}
+                    onChange={(e) => setCutRangesText(e.target.value)}
+                    placeholder="02:10-02:25, 08:40-08:55"
+                    className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-sky-600"
+                  />
+                </div>
+                <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={maskSubscribeOverlay}
+                    onChange={(e) => setMaskSubscribeOverlay(e.target.checked)}
+                    className="rounded border-slate-300 text-sky-700 focus:ring-sky-600"
+                  />
+                  <span>Hide bottom &ldquo;Like &amp; Subscribe&rdquo; banners &amp; watermarks</span>
+                </label>
               </div>
 
               <div className="flex items-center justify-end gap-3 pt-2 border-t border-slate-200">

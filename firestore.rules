@@ -475,6 +475,10 @@ service cloud.firestore {
           'mediaKey',
           'mediaUrl',
           'topicContext',
+          'clipStartSec',
+          'cutEndSec',
+          'cutSegments',
+          'maskSubscribeOverlay',
           'isPublished',
           'createdBy',
           'createdAt',
@@ -500,6 +504,10 @@ service cloud.firestore {
         isValidId(data.mediaKey) &&
         (!('mediaUrl' in data) || (data.mediaUrl is string && data.mediaUrl.size() <= 500 && data.mediaUrl.matches('^/course-media/[a-zA-Z0-9_.\\-]+$'))) &&
         (!('topicContext' in data) || (data.topicContext is string && data.topicContext.size() <= 1000)) &&
+        (!('clipStartSec' in data) || (data.clipStartSec is int && data.clipStartSec >= 0 && data.clipStartSec <= 7200)) &&
+        (!('cutEndSec' in data) || (data.cutEndSec is int && data.cutEndSec >= 0 && data.cutEndSec <= 7200)) &&
+        (!('cutSegments' in data) || (data.cutSegments is list && data.cutSegments.size() <= 10 && (data.cutSegments.size() == 0 || data.cutSegments[0] is map))) &&
+        (!('maskSubscribeOverlay' in data) || data.maskSubscribeOverlay is bool) &&
         data.isPublished is bool &&
         data.createdBy is string &&
         isValidId(data.createdBy) &&
@@ -597,6 +605,7 @@ service cloud.firestore {
           'frequency',
           'scheduledDate',
           'courseId',
+          'moduleId',
           'passingScorePct',
           'questions',
           'isPublished',
@@ -613,9 +622,10 @@ service cloud.firestore {
         (!('description' in data) || (data.description is string && data.description.size() <= 1000)) &&
         isValidGradeLevel(data.gradeLevel) &&
         data.frequency is string &&
-        data.frequency in ['daily', 'class'] &&
+        data.frequency in ['daily', 'class', 'module'] &&
         (!('scheduledDate' in data) || (data.scheduledDate is string && data.scheduledDate.size() <= 30)) &&
         (!('courseId' in data) || (data.courseId is string && isValidId(data.courseId))) &&
+        (!('moduleId' in data) || (data.moduleId is string && isValidId(data.moduleId))) &&
         data.passingScorePct is int &&
         data.passingScorePct >= 1 &&
         data.passingScorePct <= 100 &&
@@ -626,6 +636,90 @@ service cloud.firestore {
         data.isPublished is bool &&
         data.createdBy is string &&
         isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: TestSubmission (Student test marks sent to Teachers; Teacher shares back)
+    function isValidTestSubmission(data, submissionId) {
+      return data.keys().hasAll([
+          'submissionId',
+          'studentUid',
+          'studentName',
+          'gradeLevel',
+          'testType',
+          'testId',
+          'testTitle',
+          'score',
+          'total',
+          'scorePct',
+          'passed',
+          'sharedWithStudent',
+          'submittedAt',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'submissionId',
+          'studentUid',
+          'studentName',
+          'gradeLevel',
+          'testType',
+          'testId',
+          'testTitle',
+          'courseId',
+          'courseTitle',
+          'moduleId',
+          'moduleTitle',
+          'score',
+          'total',
+          'scorePct',
+          'passed',
+          'sharedWithStudent',
+          'teacherNote',
+          'sharedBy',
+          'sharedAt',
+          'submittedAt',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.submissionId is string &&
+        isValidId(data.submissionId) &&
+        data.submissionId == submissionId &&
+        data.studentUid is string &&
+        isValidId(data.studentUid) &&
+        data.studentName is string &&
+        data.studentName.size() >= 1 &&
+        data.studentName.size() <= 120 &&
+        isValidGradeLevel(data.gradeLevel) &&
+        data.testType is string &&
+        data.testType in ['module', 'course', 'daily', 'class'] &&
+        data.testId is string &&
+        isValidId(data.testId) &&
+        data.testTitle is string &&
+        data.testTitle.size() >= 1 &&
+        data.testTitle.size() <= 200 &&
+        (!('courseId' in data) || (data.courseId is string && isValidId(data.courseId))) &&
+        (!('courseTitle' in data) || (data.courseTitle is string && data.courseTitle.size() <= 200)) &&
+        (!('moduleId' in data) || (data.moduleId is string && isValidId(data.moduleId))) &&
+        (!('moduleTitle' in data) || (data.moduleTitle is string && data.moduleTitle.size() <= 200)) &&
+        data.score is int &&
+        data.score >= 0 &&
+        data.score <= 50 &&
+        data.total is int &&
+        data.total >= 1 &&
+        data.total <= 50 &&
+        data.scorePct is int &&
+        data.scorePct >= 0 &&
+        data.scorePct <= 100 &&
+        data.passed is bool &&
+        data.sharedWithStudent is bool &&
+        (!('teacherNote' in data) || (data.teacherNote is string && data.teacherNote.size() <= 500)) &&
+        (!('sharedBy' in data) || (data.sharedBy is string && data.sharedBy.size() <= 120)) &&
+        (!('sharedAt' in data) || (data.sharedAt is string && data.sharedAt.size() <= 60)) &&
+        data.submittedAt is string &&
+        data.submittedAt.size() >= 1 &&
+        data.submittedAt.size() <= 60 &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -675,6 +769,98 @@ service cloud.firestore {
         data.updatedBy is string &&
         isValidId(data.updatedBy) &&
         data.updatedBy == request.auth.uid &&
+        data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: TeacherPaymentConfig (Bank-linked UPI QR payout settings)
+    function isValidPaymentConfig(data) {
+      return data.keys().hasAll([
+          'upiId',
+          'payeeName',
+          'updatedBy',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'upiId',
+          'payeeName',
+          'bankName',
+          'updatedBy',
+          'updatedAt'
+        ]) &&
+        data.upiId is string &&
+        data.upiId.size() >= 5 &&
+        data.upiId.size() <= 120 &&
+        data.upiId.matches('^[a-zA-Z0-9._\\-]+@[a-zA-Z0-9.]+$') &&
+        data.payeeName is string &&
+        data.payeeName.size() >= 1 &&
+        data.payeeName.size() <= 120 &&
+        (!('bankName' in data) || (data.bankName is string && data.bankName.size() <= 120)) &&
+        data.updatedBy is string &&
+        isValidId(data.updatedBy) &&
+        data.updatedBy == request.auth.uid &&
+        data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: CoursePurchase (Student QR payment / teacher grant for priced courses)
+    function isValidCoursePurchase(data, purchaseId) {
+      return data.keys().hasAll([
+          'purchaseId',
+          'studentUid',
+          'studentName',
+          'courseId',
+          'courseTitle',
+          'amount',
+          'currency',
+          'paymentMethod',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'purchaseId',
+          'studentUid',
+          'studentName',
+          'courseId',
+          'courseTitle',
+          'amount',
+          'currency',
+          'paymentMethod',
+          'utrReference',
+          'payeeUpiId',
+          'status',
+          'teacherNote',
+          'verifiedBy',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.purchaseId is string &&
+        isValidId(data.purchaseId) &&
+        data.purchaseId == purchaseId &&
+        data.purchaseId == data.studentUid + '__' + data.courseId &&
+        data.studentUid is string &&
+        isValidId(data.studentUid) &&
+        data.studentName is string &&
+        data.studentName.size() >= 1 &&
+        data.studentName.size() <= 120 &&
+        data.courseId is string &&
+        isValidId(data.courseId) &&
+        data.courseTitle is string &&
+        data.courseTitle.size() >= 1 &&
+        data.courseTitle.size() <= 200 &&
+        data.amount is number &&
+        data.amount >= 0 &&
+        data.amount <= 1000000 &&
+        data.currency is string &&
+        data.currency in ['INR', 'USD', 'EUR'] &&
+        data.paymentMethod is string &&
+        data.paymentMethod in ['upi_qr', 'badge_number', 'teacher_grant'] &&
+        (!('utrReference' in data) || (data.utrReference is string && data.utrReference.size() >= 6 && data.utrReference.size() <= 40 && data.utrReference.matches('^[a-zA-Z0-9\\-]+$'))) &&
+        (!('payeeUpiId' in data) || (data.payeeUpiId is string && data.payeeUpiId.size() <= 120)) &&
+        data.status is string &&
+        data.status in ['unlocked', 'revoked'] &&
+        (!('teacherNote' in data) || (data.teacherNote is string && data.teacherNote.size() <= 500)) &&
+        (!('verifiedBy' in data) || (data.verifiedBy is string && data.verifiedBy.size() <= 120)) &&
+        data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
 
@@ -735,6 +921,10 @@ service cloud.firestore {
           'mediaKey',
           'mediaUrl',
           'topicContext',
+          'clipStartSec',
+          'cutEndSec',
+          'cutSegments',
+          'maskSubscribeOverlay',
           'isPublished',
           'updatedAt'
         ]);
@@ -801,6 +991,7 @@ service cloud.firestore {
           'frequency',
           'scheduledDate',
           'courseId',
+          'moduleId',
           'passingScorePct',
           'questions',
           'isPublished',
@@ -809,9 +1000,93 @@ service cloud.firestore {
       allow delete: if isValidId(assessmentId) && isTeacher();
     }
 
-    // Curriculum & Teacher Role Settings (Managed strictly by Active Teacher)
+    // Student Test Submissions (Marks arrive directly to Teachers; Teacher shares back to Student)
+    match /testSubmissions/{submissionId} {
+      allow get: if isValidId(submissionId) &&
+        isVerifiedUser() &&
+        (resource == null || resource.data.studentUid == request.auth.uid || isTeacher());
+      allow list: if isTeacher() || (isVerifiedUser() && resource.data.studentUid == request.auth.uid);
+      allow create: if isValidId(submissionId) &&
+        isVerifiedUser() &&
+        isValidTestSubmission(incoming(), submissionId) &&
+        incoming().studentUid == request.auth.uid &&
+        incoming().sharedWithStudent == false &&
+        !('teacherNote' in incoming()) &&
+        !('sharedBy' in incoming()) &&
+        !('sharedAt' in incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(submissionId) &&
+        isTeacher() &&
+        isValidTestSubmission(incoming(), submissionId) &&
+        incoming().submissionId == existing().submissionId &&
+        incoming().studentUid == existing().studentUid &&
+        incoming().studentName == existing().studentName &&
+        incoming().gradeLevel == existing().gradeLevel &&
+        incoming().testType == existing().testType &&
+        incoming().testId == existing().testId &&
+        incoming().testTitle == existing().testTitle &&
+        incoming().score == existing().score &&
+        incoming().total == existing().total &&
+        incoming().scorePct == existing().scorePct &&
+        incoming().passed == existing().passed &&
+        incoming().submittedAt == existing().submittedAt &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'sharedWithStudent',
+          'teacherNote',
+          'sharedBy',
+          'sharedAt',
+          'updatedAt'
+        ]);
+      allow delete: if isValidId(submissionId) && isTeacher();
+    }
+
+    // Student Priced Course QR Purchases & Teacher Access Grants
+    match /coursePurchases/{purchaseId} {
+      allow get: if isValidId(purchaseId) &&
+        isVerifiedUser() &&
+        (resource == null || resource.data.studentUid == request.auth.uid || isTeacher());
+      allow list: if isTeacher() || (isVerifiedUser() && resource.data.studentUid == request.auth.uid);
+      allow create: if isValidId(purchaseId) &&
+        isVerifiedUser() &&
+        isValidCoursePurchase(incoming(), purchaseId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          isTeacher() ||
+          (
+            incoming().studentUid == request.auth.uid &&
+            incoming().status == 'unlocked' &&
+            incoming().paymentMethod == 'upi_qr' &&
+            ('utrReference' in incoming()) &&
+            incoming().amount > 0 &&
+            !('teacherNote' in incoming()) &&
+            !('verifiedBy' in incoming())
+          )
+        );
+      allow update: if isValidId(purchaseId) &&
+        isTeacher() &&
+        isValidCoursePurchase(incoming(), purchaseId) &&
+        incoming().purchaseId == existing().purchaseId &&
+        incoming().studentUid == existing().studentUid &&
+        incoming().courseId == existing().courseId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'status',
+          'teacherNote',
+          'verifiedBy',
+          'updatedAt'
+        ]);
+      allow delete: if isValidId(purchaseId) && isTeacher();
+    }
+
+    // Curriculum, Teacher Role & Bank UPI Payment Settings (Managed strictly by Active Teacher)
     match /courseSettings/{settingId} {
-      allow get: if settingId == 'hiddenBuiltIns' || (isVerifiedUser() && settingId == 'teacherRole');
+      allow get: if settingId == 'hiddenBuiltIns' ||
+        (isVerifiedUser() && (settingId == 'teacherRole' || settingId == 'paymentConfig'));
       allow list: if false;
       allow create, update: if isTeacher() &&
         incoming().updatedAt == request.time &&
@@ -821,7 +1096,8 @@ service cloud.firestore {
             settingId == 'teacherRole' &&
             isValidTeacherRoleConfig(incoming()) &&
             request.auth.token.email.lower() in incoming().teacherEmails
-          )
+          ) ||
+          (settingId == 'paymentConfig' && isValidPaymentConfig(incoming()))
         );
       allow delete: if false;
     }

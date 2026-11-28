@@ -1,9 +1,10 @@
 import React, { useMemo, useState } from 'react';
-import { Award, CheckCircle2, RotateCcw, Sparkles } from 'lucide-react';
+import { Award, CheckCircle2, Clock, RotateCcw, Sparkles } from 'lucide-react';
 import {
   CourseLesson,
   CourseRecord,
   DEFAULT_COURSE_ID,
+  TestSubmissionRecord,
 } from '../types/course';
 import {
   AssessmentResultRecord,
@@ -109,7 +110,7 @@ function buildQuestionsForCourse(
       prompt: `What is the recommended learning workflow for "${firstTitle}" in Gyana Pulse?`,
       options: [
         'Skip all lectures without reviewing notes',
-        'Watch the lecture video, review/save study notes, and mark the module complete',
+        'Watch the lecture video, review/save study notes, and pass the Module Test with 80%+',
         'Delete the course module immediately',
         'Disable browser audio and close the classroom',
       ],
@@ -154,6 +155,8 @@ interface CourseAssessmentCardProps {
   existingResult?: AssessmentResultRecord;
   allResults: Record<string, AssessmentResultRecord>;
   courses: CourseRecord[];
+  studentSubmissions?: TestSubmissionRecord[];
+  isTeacher?: boolean;
   getCourseStats: (courseId: string) => { total: number; completed: number };
   onSubmitAssessment: (result: AssessmentResultRecord) => Promise<void>;
   onOpenProfileBadges: () => void;
@@ -166,6 +169,8 @@ export const CourseAssessmentCard: React.FC<CourseAssessmentCardProps> = ({
   existingResult,
   allResults,
   courses,
+  studentSubmissions = [],
+  isTeacher = false,
   getCourseStats,
   onSubmitAssessment,
   onOpenProfileBadges,
@@ -186,6 +191,17 @@ export const CourseAssessmentCard: React.FC<CourseAssessmentCardProps> = ({
 
   const showResultView = Boolean(existingResult) && !isRetaking;
   const allAnswered = questions.every((q) => typeof answers[q.id] === 'number');
+
+  const latestSharedSubmission = useMemo(
+    () =>
+      studentSubmissions.find(
+        (s) =>
+          s.testType === 'course' &&
+          s.testId === course.courseId &&
+          s.sharedWithStudent
+      ),
+    [studentSubmissions, course.courseId]
+  );
 
   const badgeSummary = useMemo(
     () => evaluateUserBadges(allResults, courses, getCourseStats, allLessons),
@@ -261,8 +277,8 @@ export const CourseAssessmentCard: React.FC<CourseAssessmentCardProps> = ({
                 : 'bg-amber-50/70 border-amber-200'
             }`}
           >
-            <div className="space-y-1">
-              <div className="flex items-center gap-2">
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
                 <CheckCircle2
                   className={`w-5 h-5 ${
                     existingResult.passed ? 'text-emerald-700' : 'text-amber-700'
@@ -270,7 +286,11 @@ export const CourseAssessmentCard: React.FC<CourseAssessmentCardProps> = ({
                   aria-hidden="true"
                 />
                 <span className="font-display text-lg font-bold text-slate-900">
-                  Score: {existingResult.score}/{existingResult.total} ({existingResult.scorePct}%)
+                  {isTeacher
+                    ? `Score: ${existingResult.score}/${existingResult.total} (${existingResult.scorePct}%)`
+                    : latestSharedSubmission
+                    ? `Marks Shared by ${latestSharedSubmission.sharedBy || 'Teacher'}: ${latestSharedSubmission.score}/${latestSharedSubmission.total} (${latestSharedSubmission.scorePct}%)`
+                    : 'Submitted — Marks Sent to Teacher'}
                 </span>
                 <span
                   className={`text-xs font-semibold px-2 py-0.5 rounded ${
@@ -279,9 +299,22 @@ export const CourseAssessmentCard: React.FC<CourseAssessmentCardProps> = ({
                       : 'bg-amber-100 text-amber-800'
                   }`}
                 >
-                  {existingResult.passed ? 'Passed · High Score!' : 'Needs 80%+ to Pass'}
+                  {existingResult.passed ? 'Passed · 80%+ Qualified' : 'Needs 80%+ to Pass'}
                 </span>
               </div>
+              {!isTeacher && !latestSharedSubmission && (
+                <p className="inline-flex items-center gap-1.5 text-xs text-slate-700">
+                  <Clock className="w-3.5 h-3.5 text-sky-700 shrink-0" aria-hidden="true" />
+                  <span>
+                    Exact marks are sent directly to your Teacher and will appear here once shared with you.
+                  </span>
+                </p>
+              )}
+              {!isTeacher && latestSharedSubmission?.teacherNote && (
+                <p className="text-xs text-slate-700">
+                  Teacher Note: {latestSharedSubmission.teacherNote}
+                </p>
+              )}
               <p className="text-xs text-slate-600">
                 {existingResult.passed
                   ? 'Congratulations! Your Achievement Badges have been updated in your profile.'

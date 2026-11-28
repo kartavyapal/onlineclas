@@ -10,6 +10,8 @@ import {
 import {
   AssessmentFrequency,
   AssessmentQuestionItem,
+  CERTIFICATE_MIN_PASS_PCT,
+  CourseLesson,
   CourseRecord,
   GRADE_LEVEL_OPTIONS,
   GradeLevel,
@@ -20,6 +22,7 @@ interface CreateAssessmentModalProps {
   isOpen: boolean;
   onClose: () => void;
   courses: CourseRecord[];
+  lessons?: CourseLesson[];
   onCreateAssessment: (data: {
     title: string;
     description: string;
@@ -27,6 +30,7 @@ interface CreateAssessmentModalProps {
     frequency: AssessmentFrequency;
     scheduledDate?: string;
     courseId?: string;
+    moduleId?: string;
     passingScorePct: number;
     questions: AssessmentQuestionItem[];
   }) => Promise<void>;
@@ -45,6 +49,7 @@ export const CreateAssessmentModal: React.FC<CreateAssessmentModalProps> = ({
   isOpen,
   onClose,
   courses,
+  lessons = [],
   onCreateAssessment,
 }) => {
   const [title, setTitle] = useState('');
@@ -53,7 +58,10 @@ export const CreateAssessmentModal: React.FC<CreateAssessmentModalProps> = ({
   const [frequency, setFrequency] = useState<AssessmentFrequency>('daily');
   const [scheduledDate, setScheduledDate] = useState(getTodayDateKey);
   const [courseId, setCourseId] = useState('');
-  const [passingScorePct, setPassingScorePct] = useState('80');
+  const [moduleId, setModuleId] = useState('');
+  const [passingScorePct, setPassingScorePct] = useState(
+    String(CERTIFICATE_MIN_PASS_PCT)
+  );
   const [questions, setQuestions] = useState<AssessmentQuestionItem[]>([
     createBlankQuestion(1),
   ]);
@@ -61,6 +69,10 @@ export const CreateAssessmentModal: React.FC<CreateAssessmentModalProps> = ({
   const [error, setError] = useState<string | null>(null);
 
   if (!isOpen) return null;
+
+  const filteredModules = courseId
+    ? lessons.filter((l) => l.courseId === courseId)
+    : lessons;
 
   const updateQuestionPrompt = (idx: number, value: string) => {
     setQuestions((prev) =>
@@ -115,6 +127,12 @@ export const CreateAssessmentModal: React.FC<CreateAssessmentModalProps> = ({
       setError('Passing percentage must be between 1 and 100.');
       return;
     }
+    if (frequency === 'module' && parsedPass < CERTIFICATE_MIN_PASS_PCT) {
+      setError(
+        `Module Tests required for the Course Certificate must require at least ${CERTIFICATE_MIN_PASS_PCT}% to pass.`
+      );
+      return;
+    }
 
     for (let i = 0; i < questions.length; i += 1) {
       const q = questions[i];
@@ -139,6 +157,7 @@ export const CreateAssessmentModal: React.FC<CreateAssessmentModalProps> = ({
         frequency,
         scheduledDate: frequency === 'daily' ? scheduledDate.trim() : undefined,
         courseId: courseId || undefined,
+        moduleId: frequency === 'module' && moduleId ? moduleId : undefined,
         passingScorePct: parsedPass,
         questions,
       });
@@ -148,7 +167,8 @@ export const CreateAssessmentModal: React.FC<CreateAssessmentModalProps> = ({
       setFrequency('daily');
       setScheduledDate(getTodayDateKey());
       setCourseId('');
-      setPassingScorePct('80');
+      setModuleId('');
+      setPassingScorePct(String(CERTIFICATE_MIN_PASS_PCT));
       setQuestions([createBlankQuestion(1)]);
       onClose();
     } catch (err) {
@@ -177,7 +197,7 @@ export const CreateAssessmentModal: React.FC<CreateAssessmentModalProps> = ({
               id="create-assessment-title"
               className="font-display text-lg font-semibold text-slate-900"
             >
-              Add Class 1–10 / Fresher Assessment
+              Add Class 1–10 / Backup / Module Assessment
             </h2>
           </div>
           <button
@@ -215,7 +235,7 @@ export const CreateAssessmentModal: React.FC<CreateAssessmentModalProps> = ({
                 maxLength={200}
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="e.g. Class 5 Daily Maths & Science Quiz"
+                placeholder="e.g. Class 5 Chapter 1 Module Test"
                 className="w-full px-3.5 py-2.5 text-sm text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-600"
               />
             </div>
@@ -225,7 +245,7 @@ export const CreateAssessmentModal: React.FC<CreateAssessmentModalProps> = ({
                 htmlFor="assess-grade-select"
                 className="block text-sm font-medium text-slate-800 mb-1.5"
               >
-                Target Class (Class 1–10 / Fresher)
+                Target Class (Class 1–10 / Backup)
               </label>
               <select
                 id="assess-grade-select"
@@ -253,13 +273,23 @@ export const CreateAssessmentModal: React.FC<CreateAssessmentModalProps> = ({
               <select
                 id="assess-freq-select"
                 value={frequency}
-                onChange={(e) =>
-                  setFrequency(e.target.value as AssessmentFrequency)
-                }
+                onChange={(e) => {
+                  const nextFreq = e.target.value as AssessmentFrequency;
+                  setFrequency(nextFreq);
+                  if (
+                    nextFreq === 'module' &&
+                    Number(passingScorePct) < CERTIFICATE_MIN_PASS_PCT
+                  ) {
+                    setPassingScorePct(String(CERTIFICATE_MIN_PASS_PCT));
+                  }
+                }}
                 className="w-full px-3.5 py-2.5 text-sm text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-600"
               >
                 <option value="daily">Daily Basis Assessment</option>
                 <option value="class">Class / Subject Test</option>
+                <option value="module">
+                  Module Test (80%+ Required for Certificate)
+                </option>
               </select>
             </div>
 
@@ -291,7 +321,7 @@ export const CreateAssessmentModal: React.FC<CreateAssessmentModalProps> = ({
               <input
                 id="assess-pass-input"
                 type="number"
-                min={1}
+                min={frequency === 'module' ? CERTIFICATE_MIN_PASS_PCT : 1}
                 max={100}
                 value={passingScorePct}
                 onChange={(e) => setPassingScorePct(e.target.value)}
@@ -311,7 +341,10 @@ export const CreateAssessmentModal: React.FC<CreateAssessmentModalProps> = ({
               <select
                 id="assess-course-select"
                 value={courseId}
-                onChange={(e) => setCourseId(e.target.value)}
+                onChange={(e) => {
+                  setCourseId(e.target.value);
+                  setModuleId('');
+                }}
                 className="w-full px-3.5 py-2.5 text-sm text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-600"
               >
                 <option value="">All Courses in Selected Class</option>
@@ -323,24 +356,70 @@ export const CreateAssessmentModal: React.FC<CreateAssessmentModalProps> = ({
               </select>
             </div>
 
+            {frequency === 'module' ? (
+              <div>
+                <label
+                  htmlFor="assess-module-select"
+                  className="block text-sm font-medium text-slate-800 mb-1.5"
+                >
+                  Target Module (Optional — Embedded in Classroom)
+                </label>
+                <select
+                  id="assess-module-select"
+                  value={moduleId}
+                  onChange={(e) => setModuleId(e.target.value)}
+                  className="w-full px-3.5 py-2.5 text-sm text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-600"
+                >
+                  <option value="">
+                    All Modules in Linked Course
+                  </option>
+                  {filteredModules.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      Module {String(m.order).padStart(2, '0')} · {m.title}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              <div>
+                <label
+                  htmlFor="assess-desc-input"
+                  className="block text-sm font-medium text-slate-800 mb-1.5"
+                >
+                  Instructions / Syllabus Note
+                </label>
+                <input
+                  id="assess-desc-input"
+                  type="text"
+                  maxLength={1000}
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="Topics covered in this assessment..."
+                  className="w-full px-3.5 py-2.5 text-sm text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-600"
+                />
+              </div>
+            )}
+          </div>
+
+          {frequency === 'module' && (
             <div>
               <label
-                htmlFor="assess-desc-input"
+                htmlFor="assess-desc-input-mod"
                 className="block text-sm font-medium text-slate-800 mb-1.5"
               >
                 Instructions / Syllabus Note
               </label>
               <input
-                id="assess-desc-input"
+                id="assess-desc-input-mod"
                 type="text"
                 maxLength={1000}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                placeholder="Topics covered in this assessment..."
+                placeholder="Topics covered in this module test (80%+ pass required for Certificate)..."
                 className="w-full px-3.5 py-2.5 text-sm text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-600"
               />
             </div>
-          </div>
+          )}
 
           {/* Questions Builder */}
           <div className="space-y-4 pt-2 border-t border-slate-200">

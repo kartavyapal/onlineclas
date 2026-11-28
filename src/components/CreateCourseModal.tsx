@@ -14,7 +14,9 @@ import {
   CurrencyCode,
   GRADE_LEVEL_OPTIONS,
   GradeLevel,
+  VideoCutSegment,
 } from '../types/course';
+import { parseCutSegmentsInput } from '../utils/videoTrim';
 
 export interface QueuedCourseModuleDraft {
   id: string;
@@ -23,6 +25,10 @@ export interface QueuedCourseModuleDraft {
   kind: 'file' | 'stream';
   file?: File;
   mediaKey?: string;
+  clipStartSec?: number;
+  cutEndSec?: number;
+  cutSegments?: VideoCutSegment[];
+  maskSubscribeOverlay?: boolean;
 }
 
 interface CreateCourseModalProps {
@@ -58,6 +64,10 @@ export const CreateCourseModal: React.FC<CreateCourseModalProps> = ({
   const [lectureSubtitle, setLectureSubtitle] = useState('');
   const [youtubeUrl, setYoutubeUrl] = useState('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [clipStartSec, setClipStartSec] = useState('0');
+  const [cutEndSec, setCutEndSec] = useState('10');
+  const [cutRangesText, setCutRangesText] = useState('');
+  const [maskSubscribeOverlay, setMaskSubscribeOverlay] = useState(true);
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -120,6 +130,12 @@ export const CreateCourseModal: React.FC<CreateCourseModalProps> = ({
       return;
     }
 
+    const parsedRanges = parseCutSegmentsInput(cutRangesText);
+    if (parsedRanges.error) {
+      setError(parsedRanges.error);
+      return;
+    }
+
     setModules((prev) => [
       ...prev,
       {
@@ -129,11 +145,19 @@ export const CreateCourseModal: React.FC<CreateCourseModalProps> = ({
           lectureSubtitle.trim() || 'Course lecture module published by teacher',
         kind: 'stream',
         mediaKey,
+        clipStartSec: Math.max(0, Math.min(7200, Math.trunc(Number(clipStartSec) || 0))),
+        cutEndSec: Math.max(0, Math.min(7200, Math.trunc(Number(cutEndSec) || 0))),
+        cutSegments: parsedRanges.segments,
+        maskSubscribeOverlay,
       },
     ]);
     setYoutubeUrl('');
     setLectureTitle('');
     setLectureSubtitle('');
+    setClipStartSec('0');
+    setCutEndSec('10');
+    setCutRangesText('');
+    setMaskSubscribeOverlay(true);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -445,22 +469,64 @@ export const CreateCourseModal: React.FC<CreateCourseModalProps> = ({
                 </button>
               </div>
             ) : (
-              <div className="flex flex-wrap items-center gap-3">
-                <input
-                  type="text"
-                  value={youtubeUrl}
-                  onChange={(e) => setYoutubeUrl(e.target.value)}
-                  placeholder="https://www.youtube.com/watch?v=..."
-                  className="flex-1 min-w-[220px] px-3 py-2 text-sm text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-600"
-                />
-                <button
-                  type="button"
-                  onClick={handleQueueLecture}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Queue Lecture</span>
-                </button>
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  <input
+                    type="text"
+                    value={youtubeUrl}
+                    onChange={(e) => setYoutubeUrl(e.target.value)}
+                    placeholder="https://www.youtube.com/watch?v=..."
+                    className="flex-1 min-w-[220px] px-3 py-2 text-sm text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-600"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleQueueLecture}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Queue Lecture</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                  <input
+                    type="number"
+                    min={0}
+                    max={7200}
+                    value={clipStartSec}
+                    onChange={(e) => setClipStartSec(e.target.value)}
+                    placeholder="Skip intro (sec)"
+                    aria-label="Skip intro seconds"
+                    className="px-2.5 py-1.5 font-mono bg-white border border-slate-300 rounded-md"
+                  />
+                  <input
+                    type="number"
+                    min={0}
+                    max={7200}
+                    value={cutEndSec}
+                    onChange={(e) => setCutEndSec(e.target.value)}
+                    placeholder="Cut end outro (sec)"
+                    aria-label="Cut outro seconds"
+                    className="px-2.5 py-1.5 font-mono bg-white border border-slate-300 rounded-md"
+                  />
+                  <input
+                    type="text"
+                    value={cutRangesText}
+                    onChange={(e) => setCutRangesText(e.target.value)}
+                    placeholder="Cut mid: 02:10-02:25"
+                    aria-label="Middle cut segments"
+                    className="px-2.5 py-1.5 font-mono bg-white border border-slate-300 rounded-md"
+                  />
+                </div>
+                <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={maskSubscribeOverlay}
+                    onChange={(e) => setMaskSubscribeOverlay(e.target.checked)}
+                    className="rounded border-slate-300 text-sky-700"
+                  />
+                  <span>Stealth mode: hide YouTube branding &amp; &ldquo;Like &amp; Subscribe&rdquo; banners</span>
+                </label>
               </div>
             )}
 
@@ -478,7 +544,7 @@ export const CreateCourseModal: React.FC<CreateCourseModalProps> = ({
                       <p className="text-slate-500 truncate">
                         {mod.kind === 'file'
                           ? `Uploaded File: ${mod.file?.name}`
-                          : 'Masked Video Stream'}
+                          : `Stealth Lecture Stream · Outro Cut ${mod.cutEndSec ?? 10}s`}
                       </p>
                     </div>
                     <button

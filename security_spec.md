@@ -8,7 +8,8 @@
 5. Published non-PII catalog documents (`/courses/{courseId}`, `/liveClasses/{classId}` with `isPublished == true`) and `/courseSettings/hiddenBuiltIns` are publicly readable so guest visitors see the advertisement showcase; `/courseModules/{moduleId}` and `/assessments/{assessmentId}` require `isVerifiedUser()`; all writes to courses, modules, live classes, and assessments remain strictly gated to `isTeacher()`.
 6. `/courseSettings/teacherRole` is readable only by verified signed-in users (`isVerifiedUser()`) via `get` (no `list`) and writable only by an active teacher (`isTeacher()`), while strictly requiring `'kartavyapal251@gmail.com'` and the caller's own email to remain in `teacherEmails`.
 7. Course prices and live class prices are bounded numbers (`0` to `1,000,000`) with strict currency allowlists (`INR`, `USD`, `EUR`), and live class URLs strictly enforce `https://` to prevent script-scheme injection.
-8. Class 1–10 and Fresher assessments (`/assessments/{assessmentId}`) validate `gradeLevel`, `frequency` (`daily` | `class`), `passingScorePct` (1–100), and non-empty `questions` list; students cannot create, edit, or delete assessments.
+8. Class 1–10, Backup, and Module assessments (`/assessments/{assessmentId}`) validate `gradeLevel`, `frequency` (`daily` | `class` | `module`), optional `moduleId`, `passingScorePct` (1–100), and non-empty `questions` list; students cannot create, edit, or delete assessments.
+9. Student test submissions (`/testSubmissions/{submissionId}`) store non-PII test scores (`score`, `total`, `scorePct`, `passed`) created strictly by the owning verified student (`studentUid == request.auth.uid`, with `sharedWithStudent == false` enforced on creation). Only active Teachers (`isTeacher()`) can read all submissions and toggle/update `sharedWithStudent`, `teacherNote`, `sharedBy`, and `sharedAt`, while raw student scores remain immutable.
 
 ## Dirty Dozen Adversarial Payloads (Expected: PERMISSION_DENIED)
 1. Student self-assigning `role: 'teacher'` in `/users/u2/private/profile`.
@@ -20,7 +21,12 @@
 7. Shadow update injecting `isAdmin: true` into `/users/u2/private/profile`.
 8. Unauthenticated visitor attempting `get` on `/courseSettings/teacherRole` or `/assessments/a1`.
 9. Student attempting to create, update, or delete `/courses/{courseId}`, `/courseModules/{moduleId}`, `/liveClasses/{classId}`, or `/assessments/{assessmentId}`.
-10. Student attempting to modify `/courseSettings/hiddenBuiltIns`.
+10. Student creating `/testSubmissions/sub1` with `sharedWithStudent: true` or updating/modifying their own `score` or reading another student's submission.
 11. Injecting an invalid `gradeLevel` (`class-99`), negative price (`-10`), or `javascript:` `streamUrl`.
 12. Client-forged timestamp on `createdAt` or `updatedAt`.
+13. Student modifying `/courseSettings/paymentConfig` to divert UPI payments to their own UPI ID.
+14. Student updating a `revoked` `/coursePurchases/{purchaseId}` record back to `status: 'unlocked'` or reading another student's purchase record.
 
+## Additional Invariants (Paid Courses & Bank QR Payout)
+10. `/courseSettings/paymentConfig` stores non-secret Teacher UPI VPA, Payee Name, and optional Bank Name. Only verified users (`isVerifiedUser()`) can `get` it to render payment QR codes; only active Teachers (`isTeacher()`) can create or update it.
+11. `/coursePurchases/{purchaseId}` enforces deterministic document ID `studentUid + '__' + courseId`. Verified students may only `create` their own `'upi_qr'` purchase (`studentUid == request.auth.uid`, `amount > 0`, valid `utrReference`, no `teacherNote`/`verifiedBy`). Only `isTeacher()` can `update` (e.g., set `status: 'revoked'` or `'unlocked'`), `delete`, or list all purchases.

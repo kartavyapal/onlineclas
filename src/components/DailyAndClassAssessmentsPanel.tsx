@@ -3,6 +3,7 @@ import {
   Calendar,
   CheckCircle2,
   ClipboardCheck,
+  Clock,
   GraduationCap,
   Plus,
   RotateCcw,
@@ -12,6 +13,7 @@ import {
   formatGradeLevelLabel,
   GradeLevel,
   STUDENT_CLASS_OPTIONS,
+  TestSubmissionRecord,
 } from '../types/course';
 import {
   getDailyAssessmentForGrade,
@@ -26,8 +28,12 @@ interface DailyAndClassAssessmentsPanelProps {
   showGradeSelector?: boolean;
   teacherAssessments: ClassAssessmentRecord[];
   assessmentResults: Record<string, AssessmentResultRecord>;
+  studentSubmissions?: TestSubmissionRecord[];
   isTeacher: boolean;
-  onSubmitAssessmentResult: (result: AssessmentResultRecord) => Promise<void>;
+  onSubmitAssessmentResult: (
+    result: AssessmentResultRecord,
+    frequency?: 'daily' | 'class' | 'module'
+  ) => Promise<void>;
   onOpenCreateAssessment?: () => void;
 }
 
@@ -40,6 +46,7 @@ export const DailyAndClassAssessmentsPanel: React.FC<
   showGradeSelector = true,
   teacherAssessments,
   assessmentResults,
+  studentSubmissions = [],
   isTeacher,
   onSubmitAssessmentResult,
   onOpenCreateAssessment,
@@ -109,15 +116,18 @@ export const DailyAndClassAssessmentsPanel: React.FC<
       const scorePct = Math.round((correct / total) * 100);
       const passed = scorePct >= (activeAssessment.passingScorePct || 80);
 
-      await onSubmitAssessmentResult({
-        courseId: activeAssessment.assessmentId,
-        courseTitle: activeAssessment.title,
-        score: correct,
-        total,
-        scorePct,
-        passed,
-        completedAt: new Date().toISOString(),
-      });
+      await onSubmitAssessmentResult(
+        {
+          courseId: activeAssessment.assessmentId,
+          courseTitle: activeAssessment.title,
+          score: correct,
+          total,
+          scorePct,
+          passed,
+          completedAt: new Date().toISOString(),
+        },
+        activeAssessment.frequency
+      );
 
       setRetakingIds((prev) => ({
         ...prev,
@@ -203,6 +213,9 @@ export const DailyAndClassAssessmentsPanel: React.FC<
         {visibleAssessments.map((item) => {
           const isSelected = activeAssessment?.assessmentId === item.assessmentId;
           const res = assessmentResults[item.assessmentId];
+          const sharedSub = studentSubmissions.find(
+            (s) => s.testId === item.assessmentId && s.sharedWithStudent
+          );
           return (
             <button
               key={item.assessmentId}
@@ -219,7 +232,11 @@ export const DailyAndClassAssessmentsPanel: React.FC<
             >
               <div className="flex items-center gap-2 text-[11px] text-slate-500">
                 <span className="font-semibold text-sky-800">
-                  {item.frequency === 'daily' ? 'Daily Test' : 'Class Test'}
+                  {item.frequency === 'daily'
+                    ? 'Daily Test'
+                    : item.frequency === 'module'
+                    ? 'Module Test'
+                    : 'Class Test'}
                 </span>
                 <span aria-hidden="true">·</span>
                 <span>{formatGradeLevelLabel(item.gradeLevel)}</span>
@@ -231,7 +248,13 @@ export const DailyAndClassAssessmentsPanel: React.FC<
                         res.passed ? 'text-emerald-700' : 'text-amber-700'
                       }`}
                     >
-                      {res.scorePct}%
+                      {isTeacher
+                        ? `${res.scorePct}%`
+                        : sharedSub
+                        ? `${sharedSub.scorePct}%`
+                        : res.passed
+                        ? 'Submitted · Pass'
+                        : 'Submitted'}
                     </span>
                   </>
                 )}
@@ -275,6 +298,13 @@ export const DailyAndClassAssessmentsPanel: React.FC<
           </p>
 
           {showResultView && existingResult ? (
+            (() => {
+              const sharedSub = studentSubmissions.find(
+                (s) =>
+                  s.testId === activeAssessment.assessmentId &&
+                  s.sharedWithStudent
+              );
+              return (
             <div
               className={`p-5 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
                 existingResult.passed
@@ -282,8 +312,8 @@ export const DailyAndClassAssessmentsPanel: React.FC<
                   : 'bg-amber-50/70 border-amber-200'
               }`}
             >
-              <div className="space-y-1">
-                <div className="flex items-center gap-2">
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2">
                   <CheckCircle2
                     className={`w-5 h-5 ${
                       existingResult.passed ? 'text-emerald-700' : 'text-amber-700'
@@ -291,8 +321,11 @@ export const DailyAndClassAssessmentsPanel: React.FC<
                     aria-hidden="true"
                   />
                   <span className="font-display text-lg font-bold text-slate-900">
-                    Score: {existingResult.score}/{existingResult.total} (
-                    {existingResult.scorePct}%)
+                    {isTeacher
+                      ? `Preview Score: ${existingResult.score}/${existingResult.total} (${existingResult.scorePct}%)`
+                      : sharedSub
+                      ? `Marks Shared by ${sharedSub.sharedBy || 'Teacher'}: ${sharedSub.score}/${sharedSub.total} (${sharedSub.scorePct}%)`
+                      : 'Submitted — Marks Sent to Teacher'}
                   </span>
                   <span
                     className={`text-xs font-semibold px-2 py-0.5 rounded ${
@@ -306,9 +339,22 @@ export const DailyAndClassAssessmentsPanel: React.FC<
                       : `Aim for ${activeAssessment.passingScorePct}%+`}
                   </span>
                 </div>
+                {!isTeacher && !sharedSub && (
+                  <p className="inline-flex items-center gap-1.5 text-xs text-slate-700">
+                    <Clock className="w-3.5 h-3.5 text-sky-700 shrink-0" aria-hidden="true" />
+                    <span>
+                      Your exact marks have been sent to your Teacher and will appear here once shared.
+                    </span>
+                  </p>
+                )}
+                {!isTeacher && sharedSub?.teacherNote && (
+                  <p className="text-xs text-slate-700">
+                    Teacher Note: {sharedSub.teacherNote}
+                  </p>
+                )}
                 <p className="text-xs text-slate-600">
                   {existingResult.passed
-                    ? 'Great job! Your daily/class assessment progress is recorded in your student account.'
+                    ? 'Great job! Your daily/class assessment progress is recorded.'
                     : 'Review the questions and try again to boost your score.'}
                 </p>
               </div>
@@ -328,6 +374,8 @@ export const DailyAndClassAssessmentsPanel: React.FC<
                 <span>Retake Test</span>
               </button>
             </div>
+              );
+            })()
           ) : (
             <form onSubmit={handleSubmit} className="space-y-4">
               {activeAssessment.questions.map((q, qIdx) => (

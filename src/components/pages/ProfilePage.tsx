@@ -3,9 +3,12 @@ import {
   AlertCircle,
   Award,
   Briefcase,
+  Check,
   CheckCircle2,
+  Copy,
   Gift,
   History,
+  KeyRound,
   Lock,
   LogIn,
   LogOut,
@@ -17,9 +20,11 @@ import {
 } from 'lucide-react';
 import {
   BACKUP_LEVEL_OPTIONS,
+  CERTIFICATE_MIN_PASS_PCT,
   ClaimedFreeCourseReward,
   CLASS_ONLY_OPTIONS,
   CourseLesson,
+  CoursePurchaseRecord,
   CourseRecord,
   EmailAccountRecord,
   formatGradeLevelLabel,
@@ -29,6 +34,7 @@ import {
   GradeLevel,
   LearningGoal,
   SOLE_TEACHER_NAME,
+  TestSubmissionRecord,
   UserProfileData,
 } from '../../types/course';
 import {
@@ -36,6 +42,7 @@ import {
   evaluateUserBadges,
   FREE_COURSE_ACHIEVEMENT_TARGET,
 } from '../../data/achievementBadges';
+import { formatUnlockNumberDisplay } from '../../utils/badgeUnlockCode';
 
 interface ProfilePageProps {
   profile: UserProfileData;
@@ -45,11 +52,15 @@ interface ProfilePageProps {
   authBusy: boolean;
   activeTeacherName?: string;
   assessmentResults: Record<string, AssessmentResultRecord>;
+  studentSubmissions?: TestSubmissionRecord[];
   courses: CourseRecord[];
+  allPricedCourses?: CourseRecord[];
   allLessons: CourseLesson[];
   getCourseStats: (courseId: string) => { total: number; completed: number };
   claimedFreeCourse: ClaimedFreeCourseReward | null;
-  onClaimFreeCourse: (course: CourseRecord) => Promise<void>;
+  badgeUnlockNumber: string | null;
+  studentPurchases?: CoursePurchaseRecord[];
+  onOpenUnlockCourse: (course: CourseRecord) => void;
   onOpenCourse: (courseId: string) => void;
   onOpenAssessment: () => void;
   onSignIn: () => Promise<void>;
@@ -94,11 +105,15 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
   authBusy,
   activeTeacherName = SOLE_TEACHER_NAME,
   assessmentResults,
+  studentSubmissions = [],
   courses,
+  allPricedCourses,
   allLessons,
   getCourseStats,
   claimedFreeCourse,
-  onClaimFreeCourse,
+  badgeUnlockNumber,
+  studentPurchases = [],
+  onOpenUnlockCourse,
   onOpenCourse,
   onOpenAssessment,
   onSignIn,
@@ -125,7 +140,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
   const [newLabel, setNewLabel] = useState('Work');
   const [savingProfile, setSavingProfile] = useState(false);
   const [addingEmail, setAddingEmail] = useState(false);
-  const [claimingCourseId, setClaimingCourseId] = useState<string | null>(null);
+  const [copiedCode, setCopiedCode] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -135,8 +150,32 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
   );
 
   const pricedCourses = useMemo(
-    () => courses.filter((c) => c.price > 0),
-    [courses]
+    () =>
+      (allPricedCourses && allPricedCourses.length > 0
+        ? allPricedCourses
+        : courses
+      ).filter((c) => c.price > 0),
+    [allPricedCourses, courses]
+  );
+
+  const handleCopyUnlockNumber = async () => {
+    if (!badgeUnlockNumber) return;
+    try {
+      await navigator.clipboard.writeText(badgeUnlockNumber);
+      setCopiedCode(true);
+      setTimeout(() => setCopiedCode(false), 2000);
+    } catch {
+      // Ignore clipboard error
+    }
+  };
+
+  const sharedMarks = useMemo(
+    () => studentSubmissions.filter((s) => s.sharedWithStudent),
+    [studentSubmissions]
+  );
+  const pendingMarksCount = useMemo(
+    () => studentSubmissions.filter((s) => !s.sharedWithStudent).length,
+    [studentSubmissions]
   );
 
   useEffect(() => {
@@ -406,11 +445,39 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
                 />
               </div>
 
-              {badgeSummary.eligibleForFreeCourse && (
-                <div className="pt-1">
+              {badgeSummary.eligibleForFreeCourse && badgeUnlockNumber && (
+                <div className="space-y-3 pt-1">
+                  <div className="p-3 bg-white border border-emerald-200 rounded-lg flex flex-wrap items-center justify-between gap-2">
+                    <div className="space-y-0.5">
+                      <p className="text-[11px] font-semibold text-emerald-800">
+                        Your 5-Badge Unlock Number (Required to Unlock 1 Paid Course FREE)
+                      </p>
+                      <p className="font-mono text-base font-bold text-slate-900 tracking-wider">
+                        {formatUnlockNumberDisplay(badgeUnlockNumber)}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleCopyUnlockNumber}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg cursor-pointer"
+                    >
+                      {copiedCode ? (
+                        <>
+                          <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Copied</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Copy Number</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+
                   {pricedCourses.length === 0 ? (
                     <p className="text-xs text-slate-600">
-                      Your 1-Free-Paid-Course voucher is ready! Whenever a priced course is published in Courses, you can claim it for free.
+                      Your 5-Badge Unlock Number is ready! Whenever a priced course is published in Courses, enter this number to unlock it free.
                     </p>
                   ) : (
                     <div className="flex flex-wrap gap-2">
@@ -418,31 +485,15 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
                         <button
                           key={course.courseId}
                           type="button"
-                          disabled={claimingCourseId === course.courseId}
-                          onClick={async () => {
-                            setClaimingCourseId(course.courseId);
-                            try {
-                              await onClaimFreeCourse(course);
-                              setStatusMessage(
-                                `Claimed "${course.title}" (${formatPriceLabel(
-                                  course.price,
-                                  course.currency
-                                )}) for FREE!`
-                              );
-                            } finally {
-                              setClaimingCourseId(null);
-                            }
-                          }}
-                          className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-sky-700 hover:bg-sky-800 disabled:bg-slate-400 rounded-lg cursor-pointer"
+                          onClick={() => onOpenUnlockCourse(course)}
+                          className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-sky-700 hover:bg-sky-800 rounded-lg cursor-pointer"
                         >
-                          <Gift className="w-3.5 h-3.5" aria-hidden="true" />
+                          <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
                           <span>
-                            {claimingCourseId === course.courseId
-                              ? 'Claiming...'
-                              : `Claim "${course.title}" Free (Was ${formatPriceLabel(
-                                  course.price,
-                                  course.currency
-                                )})`}
+                            {`Enter Number to Unlock "${course.title}" Free (Was ${formatPriceLabel(
+                              course.price,
+                              course.currency
+                            )})`}
                           </span>
                         </button>
                       ))}
@@ -450,6 +501,33 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
                   )}
                 </div>
               )}
+            </div>
+          )}
+
+          {studentPurchases.length > 0 && (
+            <div className="pt-2 border-t border-slate-200/80 space-y-1.5">
+              <p className="text-xs font-semibold text-slate-800">
+                Your UPI QR Course Payments
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {studentPurchases.map((p) => (
+                  <button
+                    key={p.purchaseId}
+                    type="button"
+                    onClick={() => onOpenCourse(p.courseId)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-lg border cursor-pointer ${
+                      p.status === 'unlocked'
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                        : 'bg-red-50 border-red-200 text-red-800'
+                    }`}
+                  >
+                    <span>{p.courseTitle}</span>
+                    <span className="font-mono text-[11px]">
+                      ({p.status === 'unlocked' ? 'Unlocked' : 'Paused'})
+                    </span>
+                  </button>
+                ))}
+              </div>
             </div>
           )}
         </div>
@@ -497,6 +575,80 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
           ))}
         </div>
       </section>
+      )}
+
+      {/* Teacher-Shared Test Marks (Students Only) */}
+      {profile.role !== 'teacher' && (
+        <section
+          aria-label="Teacher Shared Test Marks"
+          className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6 space-y-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200">
+            <div>
+              <h2 className="font-display text-lg font-semibold text-slate-900">
+                Marks Shared by Your Teacher
+              </h2>
+              <p className="text-xs text-slate-600">
+                Your Module, Course, Daily, and Class test marks go to your Teacher first and appear here once shared.
+              </p>
+            </div>
+            {pendingMarksCount > 0 && (
+              <span className="px-2.5 py-1 text-xs font-medium bg-sky-50 text-sky-800 border border-sky-200 rounded-lg tabular-nums">
+                {pendingMarksCount} test{pendingMarksCount === 1 ? '' : 's'} pending Teacher share
+              </span>
+            )}
+          </div>
+
+          {sharedMarks.length === 0 ? (
+            <p className="text-xs sm:text-sm text-slate-500 py-3">
+              {pendingMarksCount > 0
+                ? `You have ${pendingMarksCount} submitted test${pendingMarksCount === 1 ? '' : 's'} sent to your Teacher. Your exact marks will appear here once shared.`
+                : 'No Teacher-shared test marks yet. Complete any Module or Daily Test in your Classroom or Tests tab.'}
+            </p>
+          ) : (
+            <div className="divide-y divide-slate-200 border border-slate-200 rounded-xl overflow-hidden">
+              {sharedMarks.map((sub) => {
+                const passedThreshold =
+                  sub.passed && sub.scorePct >= CERTIFICATE_MIN_PASS_PCT;
+                return (
+                  <div
+                    key={sub.submissionId}
+                    className="p-4 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-semibold text-slate-900">
+                          {sub.testTitle}
+                        </span>
+                        <span
+                          className={`text-[11px] font-mono font-bold px-2 py-0.5 rounded tabular-nums ${
+                            passedThreshold
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-amber-100 text-amber-800'
+                          }`}
+                        >
+                          {sub.score}/{sub.total} ({sub.scorePct}%)
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-500">
+                        Shared by {sub.sharedBy || activeTeacherName}
+                        {sub.sharedAt
+                          ? ` on ${new Date(sub.sharedAt).toLocaleDateString()}`
+                          : ''}
+                        {sub.courseTitle ? ` · ${sub.courseTitle}` : ''}
+                      </p>
+                      {sub.teacherNote && (
+                        <p className="text-xs text-slate-700">
+                          Teacher Note: {sub.teacherNote}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
       )}
 
       {/* Profession & Background Form */}

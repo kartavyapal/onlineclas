@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { LiveClassStreamType } from '../types/course';
 import { StreamVideoPlayer } from './StreamVideoPlayer';
+import { extractExternalMediaKey } from '../services/courseSync';
 
 interface LiveChatMessage {
   id: string;
@@ -560,10 +561,21 @@ export const LiveBroadcastRoom: React.FC<LiveBroadcastRoomProps> = ({
               key={classId}
               mediaKey={mediaKey}
               title={classTitle}
+              cutEndSec={0}
+              maskSubscribeOverlay={true}
               onProgressPercent={() => {}}
             />
           ) : streamType === 'live_url' && streamUrl ? (
-            isDirectVideoFileUrl(streamUrl) ? (
+            extractExternalMediaKey(streamUrl) ? (
+              <StreamVideoPlayer
+                key={classId}
+                mediaKey={extractExternalMediaKey(streamUrl)!}
+                title={classTitle}
+                cutEndSec={0}
+                maskSubscribeOverlay={true}
+                onProgressPercent={() => {}}
+              />
+            ) : isDirectVideoFileUrl(streamUrl) ? (
               <video
                 key={classId}
                 src={streamUrl}

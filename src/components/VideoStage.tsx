@@ -1,5 +1,5 @@
 import React from 'react';
-import { BookOpen, CheckCircle2, PlayCircle, Trash2 } from 'lucide-react';
+import { BookOpen, CheckCircle2, PlayCircle, Scissors, Trash2 } from 'lucide-react';
 import { CourseLesson } from '../types/course';
 import { StreamVideoPlayer } from './StreamVideoPlayer';
 
@@ -15,6 +15,7 @@ interface VideoStageProps {
   onToggleComplete: () => void;
   isTeacher: boolean;
   onRemoveLesson: (lesson: CourseLesson) => void;
+  onEditLessonTrim?: (lesson: CourseLesson) => void;
 }
 
 export const VideoStage: React.FC<VideoStageProps> = ({
@@ -29,8 +30,40 @@ export const VideoStage: React.FC<VideoStageProps> = ({
   onToggleComplete,
   isTeacher,
   onRemoveLesson,
+  onEditLessonTrim,
 }) => {
   const canDeleteLesson = (_lesson: CourseLesson) => isTeacher;
+
+  const enforceVideoTrim = (lesson: CourseLesson) => {
+    const vid = videoRef.current;
+    if (!vid) return;
+    const dur = vid.duration;
+    const startSec = Math.max(0, lesson.clipStartSec || 0);
+    const cutEnd = Math.max(0, lesson.cutEndSec || 0);
+    const cur = vid.currentTime || 0;
+
+    if (startSec > 0 && cur < startSec - 0.5) {
+      vid.currentTime = startSec;
+      return;
+    }
+
+    if (Array.isArray(lesson.cutSegments)) {
+      for (const seg of lesson.cutSegments) {
+        if (cur >= seg.startSec && cur < seg.endSec - 0.25) {
+          vid.currentTime = seg.endSec;
+          return;
+        }
+      }
+    }
+
+    if (dur && Number.isFinite(dur) && cutEnd > 0) {
+      const effectiveEnd = Math.max(startSec + 1, dur - cutEnd);
+      if (cur >= effectiveEnd) {
+        vid.pause();
+        onStreamProgress(lesson.id, 100);
+      }
+    }
+  };
 
   return (
     <section id="video-stage" className="space-y-5">
@@ -119,24 +152,56 @@ export const VideoStage: React.FC<VideoStageProps> = ({
                 key={activeLesson.id}
                 mediaKey={activeLesson.mediaKey}
                 title={activeLesson.title}
+                clipStartSec={activeLesson.clipStartSec}
+                cutEndSec={activeLesson.cutEndSec}
+                cutSegments={activeLesson.cutSegments}
+                maskSubscribeOverlay={activeLesson.maskSubscribeOverlay}
                 onProgressPercent={(pct) =>
                   onStreamProgress(activeLesson.id, pct)
                 }
               />
             ) : activeLesson.videoUrl ? (
-              <video
-                ref={videoRef}
-                key={activeLesson.id}
-                src={activeLesson.videoUrl}
-                poster={activeLesson.posterUrl || undefined}
-                controls
-                playsInline
-                preload="metadata"
-                onTimeUpdate={onVideoTimeUpdate}
-                className="w-full h-full object-contain"
-              >
-                Your browser does not support HTML5 video playback.
-              </video>
+              <div className="relative w-full h-full">
+                <video
+                  ref={videoRef}
+                  key={activeLesson.id}
+                  src={activeLesson.videoUrl}
+                  poster={activeLesson.posterUrl || undefined}
+                  controls
+                  controlsList="nodownload"
+                  playsInline
+                  preload="metadata"
+                  onLoadedMetadata={() => {
+                    if (
+                      videoRef.current &&
+                      activeLesson.clipStartSec &&
+                      activeLesson.clipStartSec > 0
+                    ) {
+                      videoRef.current.currentTime = activeLesson.clipStartSec;
+                    }
+                  }}
+                  onTimeUpdate={() => {
+                    enforceVideoTrim(activeLesson);
+                    onVideoTimeUpdate();
+                  }}
+                  className="w-full h-full object-contain"
+                >
+                  Your browser does not support HTML5 video playback.
+                </video>
+                {activeLesson.maskSubscribeOverlay && (
+                  <div
+                    aria-hidden="true"
+                    className="absolute inset-x-0 bottom-12 h-10 bg-slate-950/90 border-t border-white/5 px-4 flex items-center justify-between pointer-events-none"
+                  >
+                    <span className="text-[11px] font-medium text-slate-300 truncate">
+                      {activeLesson.title}
+                    </span>
+                    <span className="text-[10px] font-mono uppercase tracking-wider text-sky-300">
+                      Gyana Pulse Verified
+                    </span>
+                  </div>
+                )}
+              </div>
             ) : activeLesson.keyTopics && activeLesson.keyTopics.length > 0 ? (
               <div className="w-full h-full bg-gradient-to-br from-slate-900 via-slate-950 to-sky-950 p-6 sm:p-10 flex flex-col justify-center overflow-y-auto text-left">
                 <div className="max-w-2xl mx-auto w-full space-y-4">
@@ -201,22 +266,57 @@ export const VideoStage: React.FC<VideoStageProps> = ({
               </div>
 
               <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={onToggleComplete}
-                  className={`inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-600 min-h-[44px] ${
-                    activeLesson.completed
-                      ? 'bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100'
-                      : 'bg-sky-700 text-white hover:bg-sky-800'
-                  }`}
-                >
-                  <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
-                  <span>
-                    {activeLesson.completed
-                      ? 'Module Completed'
-                      : 'Mark Module Complete'}
-                  </span>
-                </button>
+                {isTeacher ? (
+                  <button
+                    type="button"
+                    onClick={onToggleComplete}
+                    className={`inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-600 min-h-[44px] ${
+                      activeLesson.completed
+                        ? 'bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100'
+                        : 'bg-sky-700 text-white hover:bg-sky-800'
+                    }`}
+                  >
+                    <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+                    <span>
+                      {activeLesson.completed
+                        ? 'Module Completed (Preview)'
+                        : 'Mark Module Complete (Preview)'}
+                    </span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const el = document.getElementById('module-test-panel');
+                      if (el) {
+                        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                      }
+                    }}
+                    className={`inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-600 min-h-[44px] ${
+                      activeLesson.completed && activeLesson.moduleTestPassed
+                        ? 'bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100'
+                        : 'bg-sky-700 text-white hover:bg-sky-800'
+                    }`}
+                  >
+                    <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+                    <span>
+                      {activeLesson.completed && activeLesson.moduleTestPassed
+                        ? 'Module Test Passed (80%+)'
+                        : 'Take Module Test (80%+ Required)'}
+                    </span>
+                  </button>
+                )}
+
+                {isTeacher && activeLesson.isTeacherPublished && onEditLessonTrim && (
+                  <button
+                    type="button"
+                    onClick={() => onEditLessonTrim(activeLesson)}
+                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-sm font-semibold text-slate-800 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[44px]"
+                  >
+                    <Scissors className="w-4 h-4 text-sky-700" aria-hidden="true" />
+                    <span>Cut / Hide Subscribe</span>
+                  </button>
+                )}
 
                 {canDeleteLesson(activeLesson) && (
                   <button

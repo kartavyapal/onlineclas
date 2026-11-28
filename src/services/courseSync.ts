@@ -17,9 +17,13 @@ import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import {
   AssessmentFrequency,
   AssessmentQuestionItem,
+  CERTIFICATE_MIN_PASS_PCT,
   ClaimedFreeCourseReward,
   ClassAssessmentRecord,
   CourseLesson,
+  CoursePurchaseMethod,
+  CoursePurchaseRecord,
+  CoursePurchaseStatus,
   CourseRecord,
   CurrencyCode,
   DEFAULT_COURSE_ID,
@@ -35,11 +39,17 @@ import {
   SOLE_TEACHER_EMAIL,
   SOLE_TEACHER_NAME,
   StudentDirectoryRecord,
+  TeacherPaymentConfig,
   TeacherRoleConfig,
+  TestSubmissionRecord,
+  TestSubmissionType,
   UserProfileData,
   UserRole,
+  VideoCutSegment,
 } from '../types/course';
 import { AssessmentResultRecord } from '../data/achievementBadges';
+import { isValidUpiIdFormat } from '../utils/badgeUnlockCode';
+import { sanitizeCutSegments } from '../utils/videoTrim';
 
 export interface StoredLessonRecord {
   lessonId: string;
@@ -47,6 +57,11 @@ export interface StoredLessonRecord {
   isCustomUpload: boolean;
   personalNotes: string;
   completed: boolean;
+  moduleTestScore?: number;
+  moduleTestTotal?: number;
+  moduleTestPct?: number;
+  moduleTestPassed?: boolean;
+  moduleTestSubmittedAt?: string;
 }
 
 function sanitizeId(raw: string): string {
@@ -756,6 +771,32 @@ export function subscribeToLessonProgress(
         }
         knownExistingDocs.add(`${uid}/${docSnap.id}`);
         const d = docSnap.data();
+        const ans = (
+          d.answers && typeof d.answers === 'object' ? d.answers : {}
+        ) as Record<string, unknown>;
+        const moduleTestScore =
+          typeof ans.moduleTestScore === 'number'
+            ? Math.trunc(ans.moduleTestScore)
+            : undefined;
+        const moduleTestTotal =
+          typeof ans.moduleTestTotal === 'number'
+            ? Math.trunc(ans.moduleTestTotal)
+            : undefined;
+        const moduleTestPct =
+          typeof ans.moduleTestPct === 'number'
+            ? Math.trunc(ans.moduleTestPct)
+            : undefined;
+        const moduleTestPassed =
+          typeof ans.moduleTestPassed === 'boolean'
+            ? ans.moduleTestPassed
+            : typeof moduleTestPct === 'number'
+            ? moduleTestPct >= CERTIFICATE_MIN_PASS_PCT
+            : undefined;
+        const moduleTestSubmittedAt =
+          typeof ans.moduleTestSubmittedAt === 'string'
+            ? ans.moduleTestSubmittedAt
+            : undefined;
+
         mapped[docSnap.id] = {
           lessonId: String(d.lessonId || docSnap.id),
           lessonTitle: String(d.lessonTitle || ''),
@@ -763,6 +804,11 @@ export function subscribeToLessonProgress(
           personalNotes:
             typeof d.personalNotes === 'string' ? d.personalNotes : '',
           completed: Boolean(d.passed),
+          moduleTestScore,
+          moduleTestTotal,
+          moduleTestPct,
+          moduleTestPassed,
+          moduleTestSubmittedAt,
         };
       });
       onUpdate(mapped);
@@ -789,6 +835,49 @@ export function saveLessonProgress(
   const safeNotes = (lesson.personalNotes || '').slice(0, 10000);
   const completed = Boolean(lesson.completed);
 
+  const answersPayload: Record<string, unknown> = {};
+  if (typeof lesson.moduleTestScore === 'number') {
+    answersPayload.moduleTestScore = Math.max(
+      0,
+      Math.min(50, Math.trunc(lesson.moduleTestScore))
+    );
+  }
+  if (typeof lesson.moduleTestTotal === 'number') {
+    answersPayload.moduleTestTotal = Math.max(
+      1,
+      Math.min(50, Math.trunc(lesson.moduleTestTotal))
+    );
+  }
+  if (typeof lesson.moduleTestPct === 'number') {
+    answersPayload.moduleTestPct = Math.max(
+      0,
+      Math.min(100, Math.trunc(lesson.moduleTestPct))
+    );
+  }
+  if (typeof lesson.moduleTestPassed === 'boolean') {
+    answersPayload.moduleTestPassed = lesson.moduleTestPassed;
+  }
+  if (
+    typeof lesson.moduleTestSubmittedAt === 'string' &&
+    lesson.moduleTestSubmittedAt.trim()
+  ) {
+    answersPayload.moduleTestSubmittedAt = lesson.moduleTestSubmittedAt.slice(
+      0,
+      60
+    );
+  }
+
+  const safeScore =
+    typeof lesson.moduleTestScore === 'number'
+      ? Math.max(0, Math.min(50, Math.trunc(lesson.moduleTestScore)))
+      : completed
+      ? 1
+      : 0;
+  const safeTotal =
+    typeof lesson.moduleTestTotal === 'number'
+      ? Math.max(1, Math.min(50, Math.trunc(lesson.moduleTestTotal)))
+      : 1;
+
   pendingCounts.set(key, (pendingCounts.get(key) || 0) + 1);
 
   const prevPromise = writeQueues.get(key) || Promise.resolve();
@@ -798,13 +887,32 @@ export function saveLessonProgress(
       const ref = doc(db, 'users', uid, 'lessonProgress', lessonId);
       try {
         let exists = knownExistingDocs.has(key);
+        let existingAnswers: Record<string, unknown> = {};
         if (!exists) {
           const snap = await getDoc(ref);
           exists = snap.exists();
           if (exists) {
             knownExistingDocs.add(key);
+            const rawAns = snap.data()?.answers;
+            if (rawAns && typeof rawAns === 'object') {
+              existingAnswers = rawAns as Record<string, unknown>;
+            }
+          }
+        } else {
+          // If updating notes only without moduleTest fields in memory, keep any stored test fields
+          if (Object.keys(answersPayload).length === 0) {
+            const snap = await getDoc(ref);
+            const rawAns = snap.exists() ? snap.data()?.answers : undefined;
+            if (rawAns && typeof rawAns === 'object') {
+              existingAnswers = rawAns as Record<string, unknown>;
+            }
           }
         }
+
+        const mergedAnswers =
+          Object.keys(answersPayload).length > 0
+            ? answersPayload
+            : existingAnswers;
 
         if (!exists) {
           await setDoc(ref, {
@@ -815,10 +923,10 @@ export function saveLessonProgress(
             personalNotes: safeNotes,
             notes: null,
             questions: [],
-            answers: {},
-            submitted: completed,
-            score: completed ? 1 : 0,
-            total: 1,
+            answers: mergedAnswers,
+            submitted: completed || Boolean(mergedAnswers.moduleTestSubmittedAt),
+            score: safeScore,
+            total: safeTotal,
             passed: completed,
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
@@ -830,10 +938,10 @@ export function saveLessonProgress(
             personalNotes: safeNotes,
             notes: null,
             questions: [],
-            answers: {},
-            submitted: completed,
-            score: completed ? 1 : 0,
-            total: 1,
+            answers: mergedAnswers,
+            submitted: completed || Boolean(mergedAnswers.moduleTestSubmittedAt),
+            score: safeScore,
+            total: safeTotal,
             passed: completed,
             updatedAt: serverTimestamp(),
           });
@@ -1013,6 +1121,10 @@ export function subscribeToFreeCourseReward(
           typeof ans.currency === 'string' ? ans.currency : undefined
         ),
         unlockedCount: Number(d.score || 5),
+        unlockCode:
+          typeof ans.unlockCode === 'string' && ans.unlockCode.trim()
+            ? ans.unlockCode.trim()
+            : undefined,
         claimedAt:
           typeof ans.claimedAt === 'string'
             ? ans.claimedAt
@@ -1050,6 +1162,9 @@ export async function saveFreeCourseRewardClaim(
         courseTitle: reward.courseTitle.slice(0, 200),
         originalPrice: sanitizePrice(reward.originalPrice),
         currency: sanitizeCurrency(reward.currency),
+        ...(reward.unlockCode
+          ? { unlockCode: String(reward.unlockCode).slice(0, 24) }
+          : {}),
         claimedAt: reward.claimedAt,
       },
       submitted: true,
@@ -1338,6 +1453,19 @@ export function subscribeToPublishedCourseModules(
           mediaKey: String(d.mediaKey || 'uploaded'),
           mediaUrl: typeof d.mediaUrl === 'string' ? d.mediaUrl : undefined,
           topicContext: String(d.topicContext || ''),
+          clipStartSec:
+            typeof d.clipStartSec === 'number' && d.clipStartSec >= 0
+              ? Math.trunc(d.clipStartSec)
+              : 0,
+          cutEndSec:
+            typeof d.cutEndSec === 'number' && d.cutEndSec >= 0
+              ? Math.trunc(d.cutEndSec)
+              : 0,
+          cutSegments: sanitizeCutSegments(d.cutSegments),
+          maskSubscribeOverlay:
+            typeof d.maskSubscribeOverlay === 'boolean'
+              ? d.maskSubscribeOverlay
+              : sourceType === 'external_stream',
           isPublished: Boolean(d.isPublished),
         });
       });
@@ -1365,6 +1493,10 @@ export async function publishCourseModule(
     mediaKey?: string;
     mediaUrl?: string;
     durationLabel?: string;
+    clipStartSec?: number;
+    cutEndSec?: number;
+    cutSegments?: VideoCutSegment[];
+    maskSubscribeOverlay?: boolean;
   }
 ): Promise<PublishedCourseModuleRecord> {
   const uid = sanitizeId(uidRaw);
@@ -1374,6 +1506,25 @@ export async function publishCourseModule(
   );
   const mediaKey = sanitizeId(payload.mediaKey || moduleId);
   const path = `courseModules/${moduleId}`;
+
+  const clipStartSec = Math.max(
+    0,
+    Math.min(7200, Math.trunc(payload.clipStartSec ?? 0))
+  );
+  const cutEndSec = Math.max(
+    0,
+    Math.min(
+      7200,
+      Math.trunc(
+        payload.cutEndSec ?? (payload.sourceType === 'external_stream' ? 10 : 0)
+      )
+    )
+  );
+  const cutSegments = sanitizeCutSegments(payload.cutSegments);
+  const maskSubscribeOverlay =
+    typeof payload.maskSubscribeOverlay === 'boolean'
+      ? payload.maskSubscribeOverlay
+      : payload.sourceType === 'external_stream';
 
   const docData: Record<string, unknown> = {
     moduleId,
@@ -1391,6 +1542,10 @@ export async function publishCourseModule(
     topicContext:
       payload.subtitle.trim().slice(0, 1000) ||
       payload.title.trim().slice(0, 1000),
+    clipStartSec,
+    cutEndSec,
+    cutSegments,
+    maskSubscribeOverlay,
     isPublished: true,
     createdBy: uid,
     createdAt: serverTimestamp(),
@@ -1414,10 +1569,49 @@ export async function publishCourseModule(
       mediaKey,
       mediaUrl: payload.mediaUrl,
       topicContext: String(docData.topicContext),
+      clipStartSec,
+      cutEndSec,
+      cutSegments,
+      maskSubscribeOverlay,
       isPublished: true,
     };
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function updateCourseModuleTrim(
+  moduleIdRaw: string,
+  updates: {
+    clipStartSec: number;
+    cutEndSec: number;
+    cutSegments: VideoCutSegment[];
+    maskSubscribeOverlay: boolean;
+  }
+): Promise<void> {
+  const moduleId = sanitizeId(moduleIdRaw);
+  const path = `courseModules/${moduleId}`;
+  const clipStartSec = Math.max(
+    0,
+    Math.min(7200, Math.trunc(updates.clipStartSec || 0))
+  );
+  const cutEndSec = Math.max(
+    0,
+    Math.min(7200, Math.trunc(updates.cutEndSec || 0))
+  );
+  const cutSegments = sanitizeCutSegments(updates.cutSegments);
+  const maskSubscribeOverlay = Boolean(updates.maskSubscribeOverlay);
+
+  try {
+    await updateDoc(doc(db, 'courseModules', moduleId), {
+      clipStartSec,
+      cutEndSec,
+      cutSegments,
+      maskSubscribeOverlay,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
   }
 }
 
@@ -1642,7 +1836,11 @@ export function subscribeToPublishedAssessments(
       snapshot.forEach((docSnap) => {
         const d = docSnap.data();
         const frequency: AssessmentFrequency =
-          d.frequency === 'daily' ? 'daily' : 'class';
+          d.frequency === 'daily'
+            ? 'daily'
+            : d.frequency === 'module'
+            ? 'module'
+            : 'class';
         const rawQuestions = Array.isArray(d.questions) ? d.questions : [];
         const questions: AssessmentQuestionItem[] = rawQuestions
           .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
@@ -1670,6 +1868,10 @@ export function subscribeToPublishedAssessments(
           courseId:
             typeof d.courseId === 'string' && d.courseId.trim()
               ? d.courseId
+              : undefined,
+          moduleId:
+            typeof d.moduleId === 'string' && d.moduleId.trim()
+              ? d.moduleId
               : undefined,
           passingScorePct: Math.max(
             1,
@@ -1700,6 +1902,7 @@ export async function createClassAssessment(
     frequency: AssessmentFrequency;
     scheduledDate?: string;
     courseId?: string;
+    moduleId?: string;
     passingScorePct: number;
     questions: AssessmentQuestionItem[];
   }
@@ -1712,7 +1915,11 @@ export async function createClassAssessment(
 
   const gradeLevel = sanitizeGradeLevel(payload.gradeLevel || 'class-1');
   const frequency: AssessmentFrequency =
-    payload.frequency === 'daily' ? 'daily' : 'class';
+    payload.frequency === 'daily'
+      ? 'daily'
+      : payload.frequency === 'module'
+      ? 'module'
+      : 'class';
   const passingScorePct = Math.max(
     1,
     Math.min(100, Math.trunc(payload.passingScorePct || 80))
@@ -1752,6 +1959,9 @@ export async function createClassAssessment(
   if (payload.courseId && payload.courseId.trim()) {
     docData.courseId = sanitizeId(payload.courseId);
   }
+  if (payload.moduleId && payload.moduleId.trim()) {
+    docData.moduleId = sanitizeId(payload.moduleId);
+  }
 
   try {
     await setDoc(doc(db, 'assessments', assessmentId), docData);
@@ -1767,6 +1977,8 @@ export async function createClassAssessment(
           : undefined,
       courseId:
         typeof docData.courseId === 'string' ? docData.courseId : undefined,
+      moduleId:
+        typeof docData.moduleId === 'string' ? docData.moduleId : undefined,
       passingScorePct,
       questions: sanitizedQuestions,
       isPublished: true,
@@ -1783,6 +1995,289 @@ export async function deleteClassAssessment(
   const path = `assessments/${assessmentId}`;
   try {
     await deleteDoc(doc(db, 'assessments', assessmentId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+function parseTestSubmissionDoc(
+  docId: string,
+  d: Record<string, unknown>
+): TestSubmissionRecord {
+  const rawType = d.testType;
+  const testType: TestSubmissionType =
+    rawType === 'module' ||
+    rawType === 'course' ||
+    rawType === 'daily' ||
+    rawType === 'class'
+      ? rawType
+      : 'module';
+
+  return {
+    submissionId: String(d.submissionId || docId),
+    studentUid: String(d.studentUid || ''),
+    studentName: String(d.studentName || 'Student'),
+    gradeLevel: sanitizeGradeLevel(d.gradeLevel || 'class-10'),
+    testType,
+    testId: String(d.testId || docId),
+    testTitle: String(d.testTitle || 'Assessment'),
+    courseId:
+      typeof d.courseId === 'string' && d.courseId.trim()
+        ? d.courseId
+        : undefined,
+    courseTitle:
+      typeof d.courseTitle === 'string' && d.courseTitle.trim()
+        ? d.courseTitle
+        : undefined,
+    moduleId:
+      typeof d.moduleId === 'string' && d.moduleId.trim()
+        ? d.moduleId
+        : undefined,
+    moduleTitle:
+      typeof d.moduleTitle === 'string' && d.moduleTitle.trim()
+        ? d.moduleTitle
+        : undefined,
+    score: Math.max(0, Math.trunc(Number(d.score || 0))),
+    total: Math.max(1, Math.trunc(Number(d.total || 1))),
+    scorePct: Math.max(0, Math.min(100, Math.trunc(Number(d.scorePct || 0)))),
+    passed: Boolean(d.passed),
+    sharedWithStudent: Boolean(d.sharedWithStudent),
+    teacherNote:
+      typeof d.teacherNote === 'string' && d.teacherNote.trim()
+        ? d.teacherNote
+        : undefined,
+    sharedBy:
+      typeof d.sharedBy === 'string' && d.sharedBy.trim()
+        ? d.sharedBy
+        : undefined,
+    sharedAt:
+      typeof d.sharedAt === 'string' && d.sharedAt.trim()
+        ? d.sharedAt
+        : undefined,
+    submittedAt:
+      typeof d.submittedAt === 'string' && d.submittedAt.trim()
+        ? d.submittedAt
+        : new Date().toISOString(),
+  };
+}
+
+export function subscribeToStudentTestSubmissions(
+  uidRaw: string,
+  onUpdate: (submissions: TestSubmissionRecord[]) => void,
+  onError: (err: Error) => void
+): () => void {
+  const uid = sanitizeId(uidRaw);
+  const path = 'testSubmissions';
+  const q = query(
+    collection(db, 'testSubmissions'),
+    where('studentUid', '==', uid)
+  );
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: TestSubmissionRecord[] = [];
+      snapshot.forEach((docSnap) => {
+        list.push(
+          parseTestSubmissionDoc(
+            docSnap.id,
+            docSnap.data() as Record<string, unknown>
+          )
+        );
+      });
+      list.sort((a, b) => b.submittedAt.localeCompare(a.submittedAt));
+      onUpdate(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    }
+  );
+}
+
+export function subscribeToAllTestSubmissions(
+  onUpdate: (submissions: TestSubmissionRecord[]) => void,
+  onError: (err: Error) => void
+): () => void {
+  const path = 'testSubmissions';
+  return onSnapshot(
+    collection(db, 'testSubmissions'),
+    (snapshot) => {
+      const list: TestSubmissionRecord[] = [];
+      snapshot.forEach((docSnap) => {
+        list.push(
+          parseTestSubmissionDoc(
+            docSnap.id,
+            docSnap.data() as Record<string, unknown>
+          )
+        );
+      });
+      list.sort((a, b) => b.submittedAt.localeCompare(a.submittedAt));
+      onUpdate(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    }
+  );
+}
+
+export async function createTestSubmission(
+  uidRaw: string,
+  payload: {
+    studentName: string;
+    gradeLevel?: GradeLevel;
+    testType: TestSubmissionType;
+    testId: string;
+    testTitle: string;
+    courseId?: string;
+    courseTitle?: string;
+    moduleId?: string;
+    moduleTitle?: string;
+    score: number;
+    total: number;
+    scorePct: number;
+    passed: boolean;
+  }
+): Promise<TestSubmissionRecord> {
+  const studentUid = sanitizeId(uidRaw);
+  const submissionId = sanitizeId(
+    `sub_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
+  );
+  const path = `testSubmissions/${submissionId}`;
+
+  const safeTotal = Math.max(1, Math.min(50, Math.trunc(payload.total)));
+  const safeScore = Math.max(0, Math.min(safeTotal, Math.trunc(payload.score)));
+  const safeScorePct = Math.max(
+    0,
+    Math.min(100, Math.trunc(payload.scorePct))
+  );
+  const gradeLevel = sanitizeGradeLevel(payload.gradeLevel || 'class-10');
+  const submittedAt = new Date().toISOString().slice(0, 60);
+
+  const docData: Record<string, unknown> = {
+    submissionId,
+    studentUid,
+    studentName: payload.studentName.trim().slice(0, 120) || 'Student',
+    gradeLevel,
+    testType: payload.testType,
+    testId: sanitizeId(payload.testId),
+    testTitle: payload.testTitle.trim().slice(0, 200) || 'Assessment',
+    score: safeScore,
+    total: safeTotal,
+    scorePct: safeScorePct,
+    passed: Boolean(payload.passed),
+    sharedWithStudent: false,
+    submittedAt,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  if (payload.courseId && payload.courseId.trim()) {
+    docData.courseId = sanitizeId(payload.courseId);
+  }
+  if (payload.courseTitle && payload.courseTitle.trim()) {
+    docData.courseTitle = payload.courseTitle.trim().slice(0, 200);
+  }
+  if (payload.moduleId && payload.moduleId.trim()) {
+    docData.moduleId = sanitizeId(payload.moduleId);
+  }
+  if (payload.moduleTitle && payload.moduleTitle.trim()) {
+    docData.moduleTitle = payload.moduleTitle.trim().slice(0, 200);
+  }
+
+  try {
+    await setDoc(doc(db, 'testSubmissions', submissionId), docData);
+    return {
+      submissionId,
+      studentUid,
+      studentName: String(docData.studentName),
+      gradeLevel,
+      testType: payload.testType,
+      testId: String(docData.testId),
+      testTitle: String(docData.testTitle),
+      courseId:
+        typeof docData.courseId === 'string' ? docData.courseId : undefined,
+      courseTitle:
+        typeof docData.courseTitle === 'string'
+          ? docData.courseTitle
+          : undefined,
+      moduleId:
+        typeof docData.moduleId === 'string' ? docData.moduleId : undefined,
+      moduleTitle:
+        typeof docData.moduleTitle === 'string'
+          ? docData.moduleTitle
+          : undefined,
+      score: safeScore,
+      total: safeTotal,
+      scorePct: safeScorePct,
+      passed: Boolean(payload.passed),
+      sharedWithStudent: false,
+      submittedAt,
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function shareTestSubmissionWithStudent(
+  submissionIdRaw: string,
+  updates: {
+    sharedWithStudent: boolean;
+    teacherNote?: string;
+    sharedBy?: string;
+  }
+): Promise<void> {
+  const submissionId = sanitizeId(submissionIdRaw);
+  const path = `testSubmissions/${submissionId}`;
+  const cleanNote = (updates.teacherNote || '').trim().slice(0, 500);
+  const cleanSharedBy = (updates.sharedBy || SOLE_TEACHER_NAME)
+    .trim()
+    .slice(0, 120);
+
+  const patch: Record<string, unknown> = {
+    sharedWithStudent: Boolean(updates.sharedWithStudent),
+    updatedAt: serverTimestamp(),
+  };
+
+  if (updates.sharedWithStudent) {
+    patch.sharedBy = cleanSharedBy || SOLE_TEACHER_NAME;
+    patch.sharedAt = new Date().toISOString().slice(0, 60);
+    if (cleanNote) {
+      patch.teacherNote = cleanNote;
+    } else {
+      patch.teacherNote = deleteField();
+    }
+  } else {
+    patch.sharedBy = deleteField();
+    patch.sharedAt = deleteField();
+    if (cleanNote) {
+      patch.teacherNote = cleanNote;
+    } else {
+      patch.teacherNote = deleteField();
+    }
+  }
+
+  try {
+    await updateDoc(doc(db, 'testSubmissions', submissionId), patch);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteTestSubmission(
+  submissionIdRaw: string
+): Promise<void> {
+  const submissionId = sanitizeId(submissionIdRaw);
+  const path = `testSubmissions/${submissionId}`;
+  try {
+    await deleteDoc(doc(db, 'testSubmissions', submissionId));
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }
@@ -1972,5 +2467,312 @@ export async function removeCoTeacher(
     };
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export function subscribeToTeacherPaymentConfig(
+  onUpdate: (config: TeacherPaymentConfig | null) => void,
+  onError: (err: Error) => void
+): () => void {
+  const path = 'courseSettings/paymentConfig';
+  return onSnapshot(
+    doc(db, 'courseSettings', 'paymentConfig'),
+    (snap) => {
+      if (!snap.exists()) {
+        onUpdate(null);
+        return;
+      }
+      const d = snap.data() as Record<string, unknown>;
+      const upiId = typeof d.upiId === 'string' ? d.upiId.trim() : '';
+      const payeeName =
+        typeof d.payeeName === 'string' && d.payeeName.trim()
+          ? d.payeeName.trim()
+          : SOLE_TEACHER_NAME;
+      if (!upiId) {
+        onUpdate(null);
+        return;
+      }
+      onUpdate({
+        upiId,
+        payeeName,
+        bankName:
+          typeof d.bankName === 'string' && d.bankName.trim()
+            ? d.bankName.trim()
+            : undefined,
+      });
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.GET, path);
+      } catch (wrapped) {
+        onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    }
+  );
+}
+
+export async function saveTeacherPaymentConfig(
+  uidRaw: string,
+  config: TeacherPaymentConfig
+): Promise<TeacherPaymentConfig> {
+  const uid = sanitizeId(uidRaw);
+  const upiId = config.upiId.trim().slice(0, 120);
+  const payeeName =
+    config.payeeName.trim().slice(0, 120) || SOLE_TEACHER_NAME;
+  const bankName = (config.bankName || '').trim().slice(0, 120);
+
+  if (!isValidUpiIdFormat(upiId)) {
+    throw new Error(
+      'Please enter a valid UPI ID linked to your bank account (for example name@oksbi or mobile@ybl).'
+    );
+  }
+
+  const path = 'courseSettings/paymentConfig';
+  try {
+    await setDoc(doc(db, 'courseSettings', 'paymentConfig'), {
+      upiId,
+      payeeName,
+      ...(bankName ? { bankName } : {}),
+      updatedBy: uid,
+      updatedAt: serverTimestamp(),
+    });
+    return {
+      upiId,
+      payeeName,
+      ...(bankName ? { bankName } : {}),
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+function parseCoursePurchaseDoc(
+  docId: string,
+  d: Record<string, unknown>
+): CoursePurchaseRecord {
+  const rawMethod = String(d.paymentMethod || 'upi_qr');
+  const paymentMethod: CoursePurchaseMethod =
+    rawMethod === 'badge_number' || rawMethod === 'teacher_grant'
+      ? rawMethod
+      : 'upi_qr';
+  const status: CoursePurchaseStatus =
+    d.status === 'revoked' ? 'revoked' : 'unlocked';
+
+  let createdAtIso: string | undefined;
+  const rawCreated = d.createdAt as { toDate?: () => Date } | string | undefined;
+  if (rawCreated && typeof rawCreated === 'object' && typeof rawCreated.toDate === 'function') {
+    createdAtIso = rawCreated.toDate().toISOString();
+  } else if (typeof rawCreated === 'string') {
+    createdAtIso = rawCreated;
+  }
+
+  return {
+    purchaseId: String(d.purchaseId || docId),
+    studentUid: String(d.studentUid || ''),
+    studentName: String(d.studentName || 'Student'),
+    courseId: String(d.courseId || ''),
+    courseTitle: String(d.courseTitle || 'Course'),
+    amount: sanitizePrice(Number(d.amount || 0)),
+    currency: sanitizeCurrency(
+      typeof d.currency === 'string' ? d.currency : undefined
+    ),
+    paymentMethod,
+    utrReference:
+      typeof d.utrReference === 'string' && d.utrReference.trim()
+        ? d.utrReference.trim()
+        : undefined,
+    payeeUpiId:
+      typeof d.payeeUpiId === 'string' && d.payeeUpiId.trim()
+        ? d.payeeUpiId.trim()
+        : undefined,
+    status,
+    teacherNote:
+      typeof d.teacherNote === 'string' && d.teacherNote.trim()
+        ? d.teacherNote.trim()
+        : undefined,
+    verifiedBy:
+      typeof d.verifiedBy === 'string' && d.verifiedBy.trim()
+        ? d.verifiedBy.trim()
+        : undefined,
+    createdAt: createdAtIso,
+  };
+}
+
+export function subscribeToStudentCoursePurchases(
+  uidRaw: string,
+  onUpdate: (purchases: CoursePurchaseRecord[]) => void,
+  onError: (err: Error) => void
+): () => void {
+  const uid = sanitizeId(uidRaw);
+  const path = 'coursePurchases';
+  const q = query(
+    collection(db, 'coursePurchases'),
+    where('studentUid', '==', uid)
+  );
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: CoursePurchaseRecord[] = [];
+      snapshot.forEach((docSnap) => {
+        list.push(
+          parseCoursePurchaseDoc(
+            docSnap.id,
+            docSnap.data() as Record<string, unknown>
+          )
+        );
+      });
+      list.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+      onUpdate(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    }
+  );
+}
+
+export function subscribeToAllCoursePurchases(
+  onUpdate: (purchases: CoursePurchaseRecord[]) => void,
+  onError: (err: Error) => void
+): () => void {
+  const path = 'coursePurchases';
+  return onSnapshot(
+    collection(db, 'coursePurchases'),
+    (snapshot) => {
+      const list: CoursePurchaseRecord[] = [];
+      snapshot.forEach((docSnap) => {
+        list.push(
+          parseCoursePurchaseDoc(
+            docSnap.id,
+            docSnap.data() as Record<string, unknown>
+          )
+        );
+      });
+      list.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+      onUpdate(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    }
+  );
+}
+
+export async function createUpiCoursePurchase(
+  uidRaw: string,
+  payload: {
+    studentName: string;
+    courseId: string;
+    courseTitle: string;
+    amount: number;
+    currency: CurrencyCode;
+    utrReference: string;
+    payeeUpiId?: string;
+  }
+): Promise<CoursePurchaseRecord> {
+  const studentUid = sanitizeId(uidRaw);
+  const courseId = sanitizeId(payload.courseId).slice(0, 80);
+  const purchaseId = `${studentUid}__${courseId}`;
+  const path = `coursePurchases/${purchaseId}`;
+
+  const amount = Math.max(0.01, sanitizePrice(payload.amount));
+  const currency = sanitizeCurrency(payload.currency);
+  const utrReference = payload.utrReference
+    .trim()
+    .replace(/[^a-zA-Z0-9\-]/g, '')
+    .slice(0, 40);
+
+  if (utrReference.length < 6) {
+    throw new Error('Please enter a valid 6–40 character UPI Ref / UTR number.');
+  }
+
+  const docData: Record<string, unknown> = {
+    purchaseId,
+    studentUid,
+    studentName: payload.studentName.trim().slice(0, 120) || 'Student',
+    courseId,
+    courseTitle: payload.courseTitle.trim().slice(0, 200) || 'Course',
+    amount,
+    currency,
+    paymentMethod: 'upi_qr',
+    utrReference,
+    ...(payload.payeeUpiId && payload.payeeUpiId.trim()
+      ? { payeeUpiId: payload.payeeUpiId.trim().slice(0, 120) }
+      : {}),
+    status: 'unlocked',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(doc(db, 'coursePurchases', purchaseId), docData);
+    return {
+      purchaseId,
+      studentUid,
+      studentName: String(docData.studentName),
+      courseId,
+      courseTitle: String(docData.courseTitle),
+      amount,
+      currency,
+      paymentMethod: 'upi_qr',
+      utrReference,
+      payeeUpiId:
+        typeof docData.payeeUpiId === 'string' ? docData.payeeUpiId : undefined,
+      status: 'unlocked',
+      createdAt: new Date().toISOString(),
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function updateCoursePurchaseStatus(
+  purchaseIdRaw: string,
+  updates: {
+    status: CoursePurchaseStatus;
+    teacherNote?: string;
+    verifiedBy?: string;
+  }
+): Promise<void> {
+  const purchaseId = sanitizeId(purchaseIdRaw);
+  const path = `coursePurchases/${purchaseId}`;
+  const cleanNote = (updates.teacherNote || '').trim().slice(0, 500);
+  const cleanVerifiedBy = (updates.verifiedBy || SOLE_TEACHER_NAME)
+    .trim()
+    .slice(0, 120);
+
+  const patch: Record<string, unknown> = {
+    status: updates.status,
+    verifiedBy: cleanVerifiedBy || SOLE_TEACHER_NAME,
+    updatedAt: serverTimestamp(),
+  };
+  if (cleanNote) {
+    patch.teacherNote = cleanNote;
+  } else {
+    patch.teacherNote = deleteField();
+  }
+
+  try {
+    await updateDoc(doc(db, 'coursePurchases', purchaseId), patch);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteCoursePurchase(
+  purchaseIdRaw: string
+): Promise<void> {
+  const purchaseId = sanitizeId(purchaseIdRaw);
+  const path = `coursePurchases/${purchaseId}`;
+  try {
+    await deleteDoc(doc(db, 'coursePurchases', purchaseId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
   }
 }

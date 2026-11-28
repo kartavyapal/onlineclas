@@ -179,6 +179,11 @@ export type LessonSourceType =
   | 'uploaded_file'
   | 'local';
 
+export interface VideoCutSegment {
+  startSec: number;
+  endSec: number;
+}
+
 export interface PublishedCourseModuleRecord {
   moduleId: string;
   courseId: string;
@@ -190,6 +195,10 @@ export interface PublishedCourseModuleRecord {
   mediaKey: string;
   mediaUrl?: string;
   topicContext: string;
+  clipStartSec?: number;
+  cutEndSec?: number;
+  cutSegments?: VideoCutSegment[];
+  maskSubscribeOverlay?: boolean;
   isPublished: boolean;
 }
 
@@ -216,6 +225,8 @@ export interface LiveClassRecord {
   isPublished: boolean;
 }
 
+export const CERTIFICATE_MIN_PASS_PCT = 80;
+
 export interface CourseLesson {
   id: string;
   courseId?: string;
@@ -227,6 +238,10 @@ export interface CourseLesson {
   posterUrl: string;
   sourceType?: LessonSourceType;
   mediaKey?: string;
+  clipStartSec?: number;
+  cutEndSec?: number;
+  cutSegments?: VideoCutSegment[];
+  maskSubscribeOverlay?: boolean;
   isCustomUpload?: boolean;
   isTeacherPublished?: boolean;
   topicContext: string;
@@ -234,9 +249,14 @@ export interface CourseLesson {
   personalNotes: string;
   completed: boolean;
   completedAt?: string;
+  moduleTestScore?: number;
+  moduleTestTotal?: number;
+  moduleTestPct?: number;
+  moduleTestPassed?: boolean;
+  moduleTestSubmittedAt?: string;
 }
 
-export type AssessmentFrequency = 'daily' | 'class';
+export type AssessmentFrequency = 'daily' | 'class' | 'module';
 
 export interface AssessmentQuestionItem {
   id: string;
@@ -253,10 +273,45 @@ export interface ClassAssessmentRecord {
   frequency: AssessmentFrequency;
   scheduledDate?: string;
   courseId?: string;
+  moduleId?: string;
   passingScorePct: number;
   questions: AssessmentQuestionItem[];
   isPublished: boolean;
   isBuiltInDaily?: boolean;
+}
+
+export type TestSubmissionType = 'module' | 'course' | 'daily' | 'class';
+
+export interface TestSubmissionRecord {
+  submissionId: string;
+  studentUid: string;
+  studentName: string;
+  gradeLevel: GradeLevel;
+  testType: TestSubmissionType;
+  testId: string;
+  testTitle: string;
+  courseId?: string;
+  courseTitle?: string;
+  moduleId?: string;
+  moduleTitle?: string;
+  score: number;
+  total: number;
+  scorePct: number;
+  passed: boolean;
+  sharedWithStudent: boolean;
+  teacherNote?: string;
+  sharedBy?: string;
+  sharedAt?: string;
+  submittedAt: string;
+}
+
+export interface CertificateEligibility {
+  eligible: boolean;
+  totalModules: number;
+  passedModuleTests: number;
+  missingLessons: CourseLesson[];
+  averageTestPct: number;
+  reason: string;
 }
 
 export type AppPage =
@@ -280,5 +335,32 @@ export interface ClaimedFreeCourseReward {
   originalPrice: number;
   currency: CurrencyCode;
   unlockedCount: number;
+  unlockCode?: string;
   claimedAt: string;
+}
+
+export interface TeacherPaymentConfig {
+  upiId: string;
+  payeeName: string;
+  bankName?: string;
+}
+
+export type CoursePurchaseMethod = 'upi_qr' | 'badge_number' | 'teacher_grant';
+export type CoursePurchaseStatus = 'unlocked' | 'revoked';
+
+export interface CoursePurchaseRecord {
+  purchaseId: string;
+  studentUid: string;
+  studentName: string;
+  courseId: string;
+  courseTitle: string;
+  amount: number;
+  currency: CurrencyCode;
+  paymentMethod: CoursePurchaseMethod;
+  utrReference?: string;
+  payeeUpiId?: string;
+  status: CoursePurchaseStatus;
+  teacherNote?: string;
+  verifiedBy?: string;
+  createdAt?: string;
 }

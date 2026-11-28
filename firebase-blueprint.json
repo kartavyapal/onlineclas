@@ -416,6 +416,18 @@
           "type": "string",
           "maxLength": 1000
         },
+        "clipStartSec": {
+          "type": "integer"
+        },
+        "cutEndSec": {
+          "type": "integer"
+        },
+        "cutSegments": {
+          "type": "array"
+        },
+        "maskSubscribeOverlay": {
+          "type": "boolean"
+        },
         "isPublished": {
           "type": "boolean"
         },
@@ -669,13 +681,19 @@
         },
         "frequency": {
           "type": "string",
-          "enum": ["daily", "class"]
+          "enum": ["daily", "class", "module"]
         },
         "scheduledDate": {
           "type": "string",
           "maxLength": 30
         },
         "courseId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "moduleId": {
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
@@ -717,6 +735,263 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "TestSubmission": {
+      "title": "TestSubmission",
+      "description": "Student test marks submitted to teachers across module, course, daily, and class assessments, with teacher-controlled sharing back to the student.",
+      "type": "object",
+      "properties": {
+        "submissionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "studentUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "studentName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "gradeLevel": {
+          "type": "string",
+          "enum": [
+            "all",
+            "fresher",
+            "intermediate",
+            "professional",
+            "class-1",
+            "class-2",
+            "class-3",
+            "class-4",
+            "class-5",
+            "class-6",
+            "class-7",
+            "class-8",
+            "class-9",
+            "class-10"
+          ]
+        },
+        "testType": {
+          "type": "string",
+          "enum": ["module", "course", "daily", "class"]
+        },
+        "testId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "testTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "courseId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "courseTitle": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "moduleId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "moduleTitle": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "score": {
+          "type": "integer"
+        },
+        "total": {
+          "type": "integer"
+        },
+        "scorePct": {
+          "type": "integer"
+        },
+        "passed": {
+          "type": "boolean"
+        },
+        "sharedWithStudent": {
+          "type": "boolean"
+        },
+        "teacherNote": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "sharedBy": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "sharedAt": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "submittedAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "submissionId",
+        "studentUid",
+        "studentName",
+        "gradeLevel",
+        "testType",
+        "testId",
+        "testTitle",
+        "score",
+        "total",
+        "scorePct",
+        "passed",
+        "sharedWithStudent",
+        "submittedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TeacherPaymentConfig": {
+      "title": "TeacherPaymentConfig",
+      "description": "Teacher bank UPI payout settings stored at /courseSettings/paymentConfig so students can scan a UPI QR code and pay directly into the teacher bank account.",
+      "type": "object",
+      "properties": {
+        "upiId": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 120,
+          "pattern": "^[a-zA-Z0-9.\\-_]{2,80}@[a-zA-Z0-9]{2,40}$"
+        },
+        "payeeName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "bankName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["upiId", "payeeName", "updatedBy", "updatedAt"]
+    },
+    "CoursePurchase": {
+      "title": "CoursePurchase",
+      "description": "Student QR payment or teacher-granted enrollment record unlocking a priced course.",
+      "type": "object",
+      "properties": {
+        "purchaseId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "studentUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "studentName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "courseId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "courseTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "amount": {
+          "type": "number"
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["INR", "USD", "EUR"]
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["upi_qr", "badge_number", "teacher_grant"]
+        },
+        "utrReference": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9\\-]+$"
+        },
+        "payeeUpiId": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "status": {
+          "type": "string",
+          "enum": ["unlocked", "revoked"]
+        },
+        "teacherNote": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "verifiedBy": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "purchaseId",
+        "studentUid",
+        "studentName",
+        "courseId",
+        "courseTitle",
+        "amount",
+        "currency",
+        "paymentMethod",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -750,11 +1025,19 @@
     },
     "/assessments/{assessmentId}": {
       "schema": { "$ref": "#/entities/ClassAssessment" },
-      "description": "Class 1-10 and Fresher daily basis or subject assessments managed by the active teacher."
+      "description": "Class 1-10, Backup, and Module assessments managed by the active teacher."
+    },
+    "/testSubmissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/TestSubmission" },
+      "description": "Non-PII student test submissions visible to teachers, with teacher-controlled sharing back to the owning student."
+    },
+    "/coursePurchases/{purchaseId}": {
+      "schema": { "$ref": "#/entities/CoursePurchase" },
+      "description": "Per-student priced course unlock records via UPI QR payment or teacher grant."
     },
     "/courseSettings/{settingId}": {
       "schema": { "$ref": "#/entities/CourseSettings" },
-      "description": "Teacher-managed course curriculum settings."
+      "description": "Teacher-managed course curriculum, role, and UPI payment settings."
     }
   }
 }

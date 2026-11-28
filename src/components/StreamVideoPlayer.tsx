@@ -1,13 +1,16 @@
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
+  AlertCircle,
   Maximize2,
   Pause,
   Play,
   RotateCcw,
+  ShieldCheck,
   Volume2,
   VolumeX,
-  AlertCircle,
 } from 'lucide-react';
+import { VideoCutSegment } from '../types/course';
+import { sanitizeCutSegments } from '../utils/videoTrim';
 
 interface YTPlayerInstance {
   playVideo: () => void;
@@ -37,14 +40,6 @@ interface YTNamespace {
       };
     }
   ) => YTPlayerInstance;
-  PlayerState?: {
-    UNSTARTED: number;
-    ENDED: number;
-    PLAYING: number;
-    PAUSED: number;
-    BUFFERING: number;
-    CUED: number;
-  };
 }
 
 declare global {
@@ -116,35 +111,79 @@ function formatSeconds(sec: number): string {
 interface StreamVideoPlayerProps {
   mediaKey: string;
   title: string;
+  clipStartSec?: number;
+  cutEndSec?: number;
+  cutSegments?: VideoCutSegment[];
+  maskSubscribeOverlay?: boolean;
   onProgressPercent: (pct: number) => void;
 }
 
 export const StreamVideoPlayer: React.FC<StreamVideoPlayerProps> = ({
   mediaKey,
   title,
+  clipStartSec = 0,
+  cutEndSec = 0,
+  cutSegments,
+  maskSubscribeOverlay = true,
   onProgressPercent,
 }) => {
   const reactId = useId().replace(/[^a-zA-Z0-9]/g, '');
-  const playerMountId = `lumina-stream-${reactId}`;
+  const playerMountId = `gp-lesson-stream-${reactId}`;
   const containerRef = useRef<HTMLDivElement | null>(null);
   const playerRef = useRef<YTPlayerInstance | null>(null);
   const onProgressRef = useRef(onProgressPercent);
   onProgressRef.current = onProgressPercent;
+  const shieldTimerRef = useRef<number | null>(null);
+
+  const normalizedCuts = useMemo(
+    () => sanitizeCutSegments(cutSegments),
+    [cutSegments]
+  );
+  const cutsRef = useRef<VideoCutSegment[]>(normalizedCuts);
+  cutsRef.current = normalizedCuts;
+
+  const safeStartSec = Math.max(0, Math.trunc(clipStartSec || 0));
+  const safeCutEndSec = Math.max(0, Math.trunc(cutEndSec || 0));
+  const trimBoundsRef = useRef({ start: safeStartSec, cutEnd: safeCutEndSec });
+  trimBoundsRef.current = { start: safeStartSec, cutEnd: safeCutEndSec };
 
   const [ready, setReady] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [isBuffering, setIsBuffering] = useState(false);
+  const [startupShield, setStartupShield] = useState(true);
   const [hasEnded, setHasEnded] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
-  const [currentTime, setCurrentTime] = useState(0);
+  const [currentTime, setCurrentTime] = useState(safeStartSec);
   const [duration, setDuration] = useState(0);
   const [playbackError, setPlaybackError] = useState<string | null>(null);
+
+  const triggerStartupShield = (ms = 4000) => {
+    setStartupShield(true);
+    if (shieldTimerRef.current !== null) {
+      window.clearTimeout(shieldTimerRef.current);
+    }
+    shieldTimerRef.current = window.setTimeout(() => {
+      setStartupShield(false);
+      shieldTimerRef.current = null;
+    }, ms);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (shieldTimerRef.current !== null) {
+        window.clearTimeout(shieldTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
     setReady(false);
     setIsPlaying(false);
+    setIsBuffering(false);
+    setStartupShield(true);
     setHasEnded(false);
-    setCurrentTime(0);
+    setCurrentTime(trimBoundsRef.current.start);
     setDuration(0);
     setPlaybackError(null);
 
@@ -164,9 +203,11 @@ export const StreamVideoPlayer: React.FC<StreamVideoPlayerProps> = ({
             rel: 0,
             modestbranding: 1,
             iv_load_policy: 3,
+            cc_load_policy: 0,
             disablekb: 1,
             fs: 0,
             playsinline: 1,
+            start: trimBoundsRef.current.start,
             origin: window.location.origin,
           },
           events: {
@@ -175,19 +216,29 @@ export const StreamVideoPlayer: React.FC<StreamVideoPlayerProps> = ({
               setReady(true);
               const dur = playerRef.current?.getDuration() || 0;
               if (dur > 0) setDuration(dur);
+              if (trimBoundsRef.current.start > 0) {
+                playerRef.current?.seekTo(trimBoundsRef.current.start, true);
+              }
             },
             onStateChange: (event) => {
               if (cancelled) return;
               const state = event.data;
               if (state === 1) {
                 setIsPlaying(true);
+                setIsBuffering(false);
                 setHasEnded(false);
+                triggerStartupShield(4200);
                 const dur = playerRef.current?.getDuration() || 0;
                 if (dur > 0) setDuration(dur);
+              } else if (state === 3) {
+                setIsBuffering(true);
+                triggerStartupShield(4200);
               } else if (state === 2) {
                 setIsPlaying(false);
+                setIsBuffering(false);
               } else if (state === 0) {
                 setIsPlaying(false);
+                setIsBuffering(false);
                 setHasEnded(true);
                 onProgressRef.current(100);
               }
@@ -225,27 +276,102 @@ export const StreamVideoPlayer: React.FC<StreamVideoPlayerProps> = ({
       if (!player) return;
       const cur = player.getCurrentTime() || 0;
       const dur = player.getDuration() || 0;
-      setCurrentTime(cur);
+      const { start, cutEnd } = trimBoundsRef.current;
+      const effectiveStart =
+        dur > 0 ? Math.min(start, Math.max(0, dur - 1)) : start;
+      const effectiveEnd =
+        dur > 0 ? Math.max(effectiveStart + 1, dur - cutEnd) : 0;
+
       if (dur > 0) {
         setDuration(dur);
-        const pct = Math.min(100, Math.round((cur / dur) * 100));
+      }
+
+      // Skip intro segment if playback sits before clipStartSec
+      if (cur < effectiveStart - 0.6) {
+        triggerStartupShield(2500);
+        player.seekTo(effectiveStart, true);
+        setCurrentTime(effectiveStart);
+        return;
+      }
+
+      // Skip middle cut segments (e.g., "Like & Subscribe" segments)
+      for (const seg of cutsRef.current) {
+        if (cur >= seg.startSec && cur < seg.endSec - 0.25) {
+          const jumpTarget = Math.min(
+            effectiveEnd > 0 ? effectiveEnd : seg.endSec,
+            seg.endSec
+          );
+          triggerStartupShield(2500);
+          player.seekTo(jumpTarget, true);
+          setCurrentTime(jumpTarget);
+          return;
+        }
+      }
+
+      // Auto-stop BEFORE outro / End-Screen cards appear
+      if (dur > 0 && effectiveEnd > 0 && cur >= effectiveEnd) {
+        player.pauseVideo();
+        setIsPlaying(false);
+        setIsBuffering(false);
+        setHasEnded(true);
+        setCurrentTime(effectiveEnd);
+        onProgressRef.current(100);
+        return;
+      }
+
+      setCurrentTime(cur);
+      if (dur > 0 && effectiveEnd > effectiveStart) {
+        const pct = Math.min(
+          100,
+          Math.max(
+            0,
+            Math.round(
+              ((cur - effectiveStart) / (effectiveEnd - effectiveStart)) * 100
+            )
+          )
+        );
         onProgressRef.current(pct);
       }
-    }, 500);
+    }, 250);
     return () => window.clearInterval(timer);
   }, [isPlaying]);
+
+  const effectiveStart =
+    duration > 0
+      ? Math.min(safeStartSec, Math.max(0, duration - 1))
+      : safeStartSec;
+  const effectiveEnd =
+    duration > 0
+      ? Math.max(effectiveStart + 1, duration - safeCutEndSec)
+      : 0;
+  const trimmedDuration =
+    effectiveEnd > effectiveStart ? effectiveEnd - effectiveStart : 0;
+  const trimmedCurrentTime = Math.max(
+    0,
+    Math.min(
+      trimmedDuration > 0 ? trimmedDuration : Math.max(0, currentTime - effectiveStart),
+      currentTime - effectiveStart
+    )
+  );
 
   const togglePlay = () => {
     const player = playerRef.current;
     if (!player || !ready) return;
     if (hasEnded) {
-      player.seekTo(0, true);
+      triggerStartupShield(4200);
+      player.seekTo(effectiveStart, true);
+      setCurrentTime(effectiveStart);
+      setHasEnded(false);
       player.playVideo();
       return;
     }
     if (isPlaying) {
       player.pauseVideo();
     } else {
+      if (currentTime < effectiveStart) {
+        player.seekTo(effectiveStart, true);
+      }
+      triggerStartupShield(4200);
       player.playVideo();
     }
   };
@@ -263,9 +389,19 @@ export const StreamVideoPlayer: React.FC<StreamVideoPlayerProps> = ({
   };
 
   const handleSeek = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const nextSec = Number(e.target.value);
-    setCurrentTime(nextSec);
-    playerRef.current?.seekTo(nextSec, true);
+    const offsetSec = Number(e.target.value);
+    let targetRealSec = effectiveStart + offsetSec;
+    for (const seg of normalizedCuts) {
+      if (targetRealSec >= seg.startSec && targetRealSec < seg.endSec) {
+        targetRealSec = seg.endSec;
+      }
+    }
+    if (effectiveEnd > 0) {
+      targetRealSec = Math.min(effectiveEnd - 0.5, targetRealSec);
+    }
+    setCurrentTime(targetRealSec);
+    triggerStartupShield(3800);
+    playerRef.current?.seekTo(targetRealSec, true);
   };
 
   const handleFullscreen = () => {
@@ -293,12 +429,52 @@ export const StreamVideoPlayer: React.FC<StreamVideoPlayerProps> = ({
       className="relative w-full h-full bg-slate-950 overflow-hidden select-none"
       onContextMenu={(e) => e.preventDefault()}
     >
-      {/* Clipped, pointer-shielded embed frame */}
-      <div className="w-full h-full pointer-events-none scale-[1.04]">
+      {/* Edge-cropped, pointer-shielded video stage (removes external chrome & watermarks) */}
+      <div className="w-full h-full pointer-events-none scale-[1.09]">
         <div id={playerMountId} className="w-full h-full" />
       </div>
 
-      {/* Transparent click shield blocks direct iframe clicks/branding */}
+      {/* Permanent Top Header Mask — hides any external video title/channel bar */}
+      <div
+        aria-hidden="true"
+        className={`absolute inset-x-0 top-0 z-20 pointer-events-none transition-all duration-300 flex items-center justify-between px-4 ${
+          startupShield
+            ? 'h-16 bg-slate-950'
+            : 'h-10 bg-gradient-to-b from-slate-950 via-slate-950/90 to-transparent'
+        }`}
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          <ShieldCheck className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+          <span className="text-[11px] font-semibold text-slate-200 truncate">
+            Gyana Pulse Classroom · {title}
+          </span>
+        </div>
+      </div>
+
+      {/* Lower-Third Banner Mask — covers on-screen "Like & Subscribe" popups & channel watermarks */}
+      {maskSubscribeOverlay && isPlaying && !hasEnded && (
+        <div
+          aria-hidden="true"
+          className="absolute inset-x-0 bottom-12 z-20 h-11 bg-slate-950/95 border-t border-white/5 px-4 flex items-center justify-between pointer-events-none"
+        >
+          <span className="text-[11px] font-medium text-slate-300 truncate">
+            {title}
+          </span>
+          <span className="text-[10px] font-mono uppercase tracking-wider text-sky-300 bg-sky-950/80 border border-sky-800/60 px-2 py-0.5 rounded shrink-0">
+            Gyana Pulse Verified
+          </span>
+        </div>
+      )}
+
+      {/* Startup/Seek Bottom Shield to block transient bottom-right external watermark */}
+      {startupShield && isPlaying && !maskSubscribeOverlay && (
+        <div
+          aria-hidden="true"
+          className="absolute inset-x-0 bottom-12 z-20 h-12 bg-slate-950 pointer-events-none"
+        />
+      )}
+
+      {/* Transparent full-stage click shield */}
       <button
         type="button"
         onClick={togglePlay}
@@ -306,16 +482,26 @@ export const StreamVideoPlayer: React.FC<StreamVideoPlayerProps> = ({
         className="absolute inset-0 z-10 w-full h-full bg-transparent cursor-pointer focus:outline-none"
       />
 
-      {/* Custom Center Overlay when paused or ended (masks third-party pause/end cards) */}
-      {!isPlaying && (
-        <div className="absolute inset-0 z-20 bg-slate-950/75 flex flex-col items-center justify-center gap-3 pointer-events-none">
+      {/* 100% Opaque Cover when paused, loading, buffering, or ended — masks external pause/end cards completely */}
+      {(!isPlaying || isBuffering || hasEnded) && (
+        <div className="absolute inset-0 z-20 bg-slate-950 flex flex-col items-center justify-center gap-4 px-6 text-center pointer-events-none">
+          <div className="space-y-1 max-w-md">
+            <p className="text-[11px] font-mono uppercase tracking-wider text-sky-400">
+              Gyana Pulse Video Lecture
+            </p>
+            <h3 className="font-display text-base sm:text-lg font-semibold text-white line-clamp-2">
+              {title}
+            </h3>
+          </div>
           <button
             type="button"
             disabled={!ready}
             onClick={togglePlay}
             className="pointer-events-auto inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold text-white bg-sky-700 hover:bg-sky-600 disabled:bg-slate-700 rounded-full shadow-lg transition-colors cursor-pointer"
           >
-            {hasEnded ? (
+            {isBuffering ? (
+              <span>Buffering Lecture...</span>
+            ) : hasEnded ? (
               <>
                 <RotateCcw className="w-4 h-4" aria-hidden="true" />
                 <span>Replay Lecture</span>
@@ -331,7 +517,7 @@ export const StreamVideoPlayer: React.FC<StreamVideoPlayerProps> = ({
       )}
 
       {/* Custom Gyana Pulse Control Bar */}
-      <div className="absolute inset-x-0 bottom-0 z-30 bg-gradient-to-t from-slate-950 via-slate-950/90 to-transparent px-4 py-3 flex items-center gap-3 text-white">
+      <div className="absolute inset-x-0 bottom-0 z-30 h-12 bg-slate-950 border-t border-white/10 px-4 flex items-center gap-3 text-white">
         <button
           type="button"
           onClick={togglePlay}
@@ -349,16 +535,16 @@ export const StreamVideoPlayer: React.FC<StreamVideoPlayerProps> = ({
         <input
           type="range"
           min={0}
-          max={duration > 0 ? duration : 100}
-          value={duration > 0 ? currentTime : 0}
+          max={trimmedDuration > 0 ? trimmedDuration : 100}
+          value={trimmedDuration > 0 ? trimmedCurrentTime : 0}
           onChange={handleSeek}
-          disabled={!ready || duration <= 0}
+          disabled={!ready || trimmedDuration <= 0}
           aria-label="Seek lecture timeline"
           className="flex-1 h-1.5 accent-sky-500 cursor-pointer"
         />
 
         <span className="text-[11px] font-mono tabular-nums text-slate-200 whitespace-nowrap">
-          {formatSeconds(currentTime)} / {formatSeconds(duration)}
+          {formatSeconds(trimmedCurrentTime)} / {formatSeconds(trimmedDuration)}
         </span>
 
         <button

@@ -1,14 +1,27 @@
 import React from 'react';
-import { ArrowLeft, Award, BookPlus, Upload } from 'lucide-react';
+import {
+  ArrowLeft,
+  Award,
+  BookPlus,
+  KeyRound,
+  Lock,
+  QrCode,
+  Upload,
+} from 'lucide-react';
 import {
   ClaimedFreeCourseReward,
+  ClassAssessmentRecord,
   CourseLesson,
   CourseRecord,
   formatPriceLabel,
   SOLE_TEACHER_NAME,
+  TeacherPaymentConfig,
+  TestSubmissionRecord,
 } from '../../types/course';
 import { VideoStage } from '../VideoStage';
 import { StudyAndQuizDeck } from '../StudyAndQuizDeck';
+import { FREE_COURSE_ACHIEVEMENT_TARGET } from '../../data/achievementBadges';
+import { formatUnlockNumberDisplay } from '../../utils/badgeUnlockCode';
 
 interface ClassroomPageProps {
   activeCourse: CourseRecord;
@@ -24,10 +37,30 @@ interface ClassroomPageProps {
   onStreamProgress: (lessonId: string, pct: number) => void;
   onToggleComplete: () => void;
   onSavePersonalNotes: (notesText: string) => void;
+  teacherAssessments?: ClassAssessmentRecord[];
+  studentSubmissions?: TestSubmissionRecord[];
+  onSubmitModuleTest?: (
+    lesson: CourseLesson,
+    result: {
+      testId: string;
+      testTitle: string;
+      score: number;
+      total: number;
+      scorePct: number;
+      passed: boolean;
+    }
+  ) => Promise<void>;
   isTeacher: boolean;
   activeTeacherName?: string;
   claimedFreeCourse?: ClaimedFreeCourseReward | null;
+  isCourseUnlocked: boolean;
+  unlockedBadgeCount: number;
+  eligibleForFreeCourse: boolean;
+  badgeUnlockNumber: string | null;
+  paymentConfig: TeacherPaymentConfig | null;
+  onOpenUnlockCourse: (course: CourseRecord) => void;
   onRemoveLesson: (lesson: CourseLesson) => Promise<void>;
+  onEditLessonTrim?: (lesson: CourseLesson) => void;
   onBackToCourses: () => void;
   onOpenCompletion: () => void;
   onOpenUploadVideo: () => void;
@@ -48,10 +81,20 @@ export const ClassroomPage: React.FC<ClassroomPageProps> = ({
   onStreamProgress,
   onToggleComplete,
   onSavePersonalNotes,
+  teacherAssessments = [],
+  studentSubmissions = [],
+  onSubmitModuleTest,
   isTeacher,
   activeTeacherName = SOLE_TEACHER_NAME,
   claimedFreeCourse = null,
+  isCourseUnlocked,
+  unlockedBadgeCount,
+  eligibleForFreeCourse,
+  badgeUnlockNumber,
+  paymentConfig,
+  onOpenUnlockCourse,
   onRemoveLesson,
+  onEditLessonTrim,
   onBackToCourses,
   onOpenCompletion,
   onOpenUploadVideo,
@@ -64,6 +107,13 @@ export const ClassroomPage: React.FC<ClassroomPageProps> = ({
       : 0;
   const isClaimedFree =
     !isTeacher && claimedFreeCourse?.courseId === activeCourse.courseId;
+  const isLockedForStudent =
+    !isTeacher && activeCourse.price > 0 && !isCourseUnlocked;
+  const canUseBadgeUnlock =
+    isLockedForStudent &&
+    eligibleForFreeCourse &&
+    !claimedFreeCourse &&
+    Boolean(badgeUnlockNumber);
 
   return (
     <div className="space-y-7">
@@ -83,8 +133,12 @@ export const ClassroomPage: React.FC<ClassroomPageProps> = ({
             <span>{activeCourse.track}</span>
             <span aria-hidden="true">·</span>
             <span className="font-mono font-semibold text-slate-800">
-              {isClaimedFree
+              {isTeacher && activeCourse.price > 0
+                ? `${formatPriceLabel(activeCourse.price, activeCourse.currency)} (Free for Teacher)`
+                : isClaimedFree
                 ? 'Free (5+ Achievement Reward)'
+                : isCourseUnlocked && activeCourse.price > 0
+                ? `${formatPriceLabel(activeCourse.price, activeCourse.currency)} (Unlocked)`
                 : formatPriceLabel(activeCourse.price, activeCourse.currency)}
             </span>
             <span aria-hidden="true">·</span>
@@ -170,34 +224,118 @@ export const ClassroomPage: React.FC<ClassroomPageProps> = ({
         </div>
       </section>
 
-      {/* Two-Zone Sandbox Layout (Video Stage + Lecture Guide & Personal Notes) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <div className={activeLesson ? 'lg:col-span-7' : 'lg:col-span-12'}>
-          <VideoStage
-            lessons={lessons}
-            activeLesson={activeLesson}
-            activeLessonId={activeLessonId}
-            onSelectLesson={onSelectLesson}
-            videoRef={videoRef}
-            watchedPercent={watchedPercent}
-            onVideoTimeUpdate={onVideoTimeUpdate}
-            onStreamProgress={onStreamProgress}
-            onToggleComplete={onToggleComplete}
-            isTeacher={isTeacher}
-            onRemoveLesson={onRemoveLesson}
-          />
-        </div>
+      {isLockedForStudent ? (
+        <section className="bg-white border border-amber-200 rounded-xl p-6 sm:p-10 max-w-2xl mx-auto text-center space-y-5">
+          <div className="w-14 h-14 mx-auto rounded-full bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-700">
+            <Lock className="w-7 h-7" aria-hidden="true" />
+          </div>
 
-        {activeLesson && (
-          <div className="lg:col-span-5">
-            <StudyAndQuizDeck
-              lesson={activeLesson}
-              onSavePersonalNotes={onSavePersonalNotes}
+          <div className="space-y-2">
+            <h2 className="font-display text-xl sm:text-2xl font-bold text-slate-900">
+              Priced Course Locked —{' '}
+              {formatPriceLabel(activeCourse.price, activeCourse.currency)}
+            </h2>
+            <p className="text-sm text-slate-600 leading-relaxed">
+              {canUseBadgeUnlock && badgeUnlockNumber ? (
+                <>
+                  You earned{' '}
+                  <strong>
+                    {unlockedBadgeCount}/{FREE_COURSE_ACHIEVEMENT_TARGET}+ Achievement Badges
+                  </strong>
+                  ! Enter your personal 8-digit Unlock Number (
+                  <span className="font-mono font-bold text-emerald-800">
+                    {formatUnlockNumberDisplay(badgeUnlockNumber)}
+                  </span>
+                  ) to unlock this course completely FREE, or scan the Teacher&apos;s UPI QR code.
+                </>
+              ) : (
+                <>
+                  You currently have{' '}
+                  <strong>
+                    {unlockedBadgeCount}/{FREE_COURSE_ACHIEVEMENT_TARGET} Achievement Badges
+                  </strong>
+                  .{' '}
+                  {claimedFreeCourse
+                    ? 'Scan the Teacher’s UPI QR code below to pay directly to their bank account and unlock this course.'
+                    : 'Earn 5 Achievement Badges for a free Unlock Number, OR scan the single UPI QR code to pay directly to the Teacher’s bank account.'}
+                </>
+              )}
+            </p>
+            {paymentConfig?.payeeName && (
+              <p className="text-xs text-slate-500">
+                Bank Payee: <strong className="text-slate-700">{paymentConfig.payeeName}</strong>
+                {paymentConfig.bankName ? ` (${paymentConfig.bankName})` : ''}
+              </p>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+            <button
+              type="button"
+              onClick={() => onOpenUnlockCourse(activeCourse)}
+              className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-sky-700 hover:bg-sky-800 rounded-lg cursor-pointer min-h-[42px]"
+            >
+              {canUseBadgeUnlock ? (
+                <KeyRound className="w-4 h-4" aria-hidden="true" />
+              ) : (
+                <QrCode className="w-4 h-4" aria-hidden="true" />
+              )}
+              <span>
+                {canUseBadgeUnlock
+                  ? 'Enter 5-Badge Unlock Number / Pay QR'
+                  : `Scan QR & Pay ${formatPriceLabel(
+                      activeCourse.price,
+                      activeCourse.currency
+                    )}`}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onBackToCourses}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 text-sm font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg cursor-pointer min-h-[42px]"
+            >
+              <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+              <span>Back to Courses</span>
+            </button>
+          </div>
+        </section>
+      ) : (
+        /* Two-Zone Sandbox Layout (Video Stage + Lecture Guide & Personal Notes) */
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <div className={activeLesson ? 'lg:col-span-7' : 'lg:col-span-12'}>
+            <VideoStage
+              lessons={lessons}
+              activeLesson={activeLesson}
+              activeLessonId={activeLessonId}
+              onSelectLesson={onSelectLesson}
+              videoRef={videoRef}
+              watchedPercent={watchedPercent}
+              onVideoTimeUpdate={onVideoTimeUpdate}
+              onStreamProgress={onStreamProgress}
               onToggleComplete={onToggleComplete}
+              isTeacher={isTeacher}
+              onRemoveLesson={onRemoveLesson}
+              onEditLessonTrim={onEditLessonTrim}
             />
           </div>
-        )}
-      </div>
+
+          {activeLesson && (
+            <div className="lg:col-span-5">
+              <StudyAndQuizDeck
+                lesson={activeLesson}
+                course={activeCourse}
+                isTeacher={isTeacher}
+                teacherAssessments={teacherAssessments}
+                studentSubmissions={studentSubmissions}
+                onSavePersonalNotes={onSavePersonalNotes}
+                onToggleComplete={onToggleComplete}
+                onSubmitModuleTest={onSubmitModuleTest}
+              />
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 };

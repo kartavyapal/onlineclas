@@ -2,6 +2,7 @@ import { User } from 'firebase/auth';
 import {
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -12,22 +13,33 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import {
+  AssessmentFrequency,
+  AssessmentQuestionItem,
+  ClaimedFreeCourseReward,
+  ClassAssessmentRecord,
   CourseLesson,
   CourseRecord,
   CurrencyCode,
   DEFAULT_COURSE_ID,
   EmailAccountRecord,
+  GradeLevel,
+  LearningGoal,
   LiveClassRecord,
   LiveClassStatus,
   LiveClassStreamType,
   PublishedCourseModuleRecord,
+  sanitizeGradeLevel,
+  sanitizeLearningGoal,
   SOLE_TEACHER_EMAIL,
+  SOLE_TEACHER_NAME,
   StudentDirectoryRecord,
+  TeacherRoleConfig,
   UserProfileData,
   UserRole,
 } from '../types/course';
+import { AssessmentResultRecord } from '../data/achievementBadges';
 
 export interface StoredLessonRecord {
   lessonId: string;
@@ -52,8 +64,39 @@ function sanitizeCurrency(raw: string | undefined): CurrencyCode {
   return 'INR';
 }
 
-export function resolveUserRole(email: string | null | undefined): UserRole {
-  return (email || '').trim().toLowerCase() === SOLE_TEACHER_EMAIL
+let cachedActiveTeacherEmails: string[] = [SOLE_TEACHER_EMAIL];
+
+export function normalizeTeacherEmails(rawList?: unknown): string[] {
+  const set = new Set<string>([SOLE_TEACHER_EMAIL]);
+  if (Array.isArray(rawList)) {
+    for (const item of rawList) {
+      if (typeof item === 'string') {
+        const cleaned = item.trim().toLowerCase().slice(0, 254);
+        if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleaned)) {
+          set.add(cleaned);
+        }
+      }
+      if (set.size >= 25) break;
+    }
+  }
+  return Array.from(set);
+}
+
+export function resolveUserRole(
+  email: string | null | undefined,
+  activeTeachers: string | string[] = cachedActiveTeacherEmails
+): UserRole {
+  const normalized = (email || '').trim().toLowerCase();
+  if (!normalized) return 'student';
+  if (normalized === SOLE_TEACHER_EMAIL) return 'teacher';
+  if (Array.isArray(activeTeachers)) {
+    return activeTeachers.some(
+      (item) => item.trim().toLowerCase() === normalized
+    )
+      ? 'teacher'
+      : 'student';
+  }
+  return activeTeachers.trim().toLowerCase() === normalized
     ? 'teacher'
     : 'student';
 }
@@ -66,6 +109,7 @@ export function resetSyncSessionState(): void {
   writeQueues.clear();
   pendingCounts.clear();
   knownExistingDocs.clear();
+  cachedActiveTeacherEmails = [SOLE_TEACHER_EMAIL];
 }
 
 export function hasPendingLessonWrite(
@@ -76,13 +120,40 @@ export function hasPendingLessonWrite(
   return (pendingCounts.get(key) || 0) > 0;
 }
 
+export interface SyncUserProfileResult {
+  profile: UserProfileData;
+  isNewProfile: boolean;
+}
+
 export async function syncUserProfile(
   user: User,
   completedModules = 0,
-  totalModules = 2
-): Promise<UserProfileData> {
+  totalModules = 2,
+  activeTeachers: string | string[] = cachedActiveTeacherEmails,
+  preferredGradeLevel?: GradeLevel,
+  preferredLearningGoal?: LearningGoal
+): Promise<SyncUserProfileResult> {
   const uid = sanitizeId(user.uid);
-  const role = resolveUserRole(user.email);
+  const teacherRoleRef = doc(db, 'courseSettings', 'teacherRole');
+  let teacherRoleSnap: Awaited<ReturnType<typeof getDoc>> | null = null;
+  let resolvedTeacherEmails = Array.isArray(activeTeachers)
+    ? normalizeTeacherEmails(activeTeachers)
+    : normalizeTeacherEmails([activeTeachers]);
+
+  try {
+    teacherRoleSnap = await getDoc(teacherRoleRef);
+    if (teacherRoleSnap.exists()) {
+      const data = teacherRoleSnap.data() as Record<string, unknown>;
+      if (Array.isArray(data.teacherEmails)) {
+        resolvedTeacherEmails = normalizeTeacherEmails(data.teacherEmails);
+      }
+    }
+  } catch {
+    // Fallback to passed list if teacherRole doc cannot be read yet
+  }
+  cachedActiveTeacherEmails = resolvedTeacherEmails;
+
+  const role = resolveUserRole(user.email, resolvedTeacherEmails);
   const profilePath = `users/${uid}/private/profile`;
   const dirPath = `studentDirectory/${uid}`;
   const profileRef = doc(db, 'users', uid, 'private', 'profile');
@@ -101,13 +172,33 @@ export async function syncUserProfile(
   const defaultPrevious =
     role === 'teacher' ? 'Academic Researcher' : 'High School / Fresher';
 
+  const hasExplicitStudentGrade =
+    role === 'student' &&
+    Boolean(preferredGradeLevel && preferredGradeLevel !== 'all');
+  const sanitizedPreferred = hasExplicitStudentGrade
+    ? sanitizeGradeLevel(preferredGradeLevel)
+    : undefined;
+  const sanitizedPreferredGoal =
+    role === 'student'
+      ? sanitizeLearningGoal(preferredLearningGoal)
+      : undefined;
+
   try {
     const snap = await getDoc(profileRef);
+    const isNewProfile = !snap.exists();
     let currentProfession = defaultCurrent;
     let previousProfession = defaultPrevious;
     let savedDisplayName = displayName;
+    let gradeLevel: GradeLevel =
+      role === 'teacher'
+        ? 'all'
+        : sanitizedPreferred || 'class-10';
+    let learningGoal: LearningGoal | undefined =
+      role === 'student'
+        ? sanitizedPreferredGoal || 'studying_in_class'
+        : undefined;
 
-    if (!snap.exists()) {
+    if (isNewProfile) {
       await setDoc(profileRef, {
         uid,
         displayName,
@@ -115,6 +206,8 @@ export async function syncUserProfile(
         role,
         currentProfession,
         previousProfession,
+        gradeLevel,
+        ...(learningGoal ? { learningGoal } : {}),
         ...(photoUrl ? { photoUrl } : {}),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -136,6 +229,19 @@ export async function syncUserProfile(
         existingData.displayName.trim()
           ? existingData.displayName.slice(0, 120)
           : displayName;
+      gradeLevel =
+        sanitizedPreferred ||
+        (typeof existingData.gradeLevel === 'string'
+          ? sanitizeGradeLevel(existingData.gradeLevel)
+          : role === 'teacher'
+          ? 'all'
+          : 'class-10');
+      learningGoal =
+        role === 'student'
+          ? sanitizedPreferredGoal ||
+            sanitizeLearningGoal(existingData.learningGoal) ||
+            'studying_in_class'
+          : undefined;
 
       await updateDoc(profileRef, {
         displayName: savedDisplayName,
@@ -143,6 +249,8 @@ export async function syncUserProfile(
         role,
         currentProfession,
         previousProfession,
+        gradeLevel,
+        ...(learningGoal ? { learningGoal } : {}),
         ...(photoUrl ? { photoUrl } : {}),
         ...(!existingData.createdAt ? { createdAt: serverTimestamp() } : {}),
         updatedAt: serverTimestamp(),
@@ -158,19 +266,25 @@ export async function syncUserProfile(
           role,
           currentProfession,
           previousProfession,
+          gradeLevel,
+          ...(learningGoal ? { learningGoal } : {}),
           completedModules: Math.max(0, Math.min(100, completedModules)),
           totalModules: Math.max(1, Math.min(100, totalModules)),
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
       } else {
+        const existingDir = dirSnap.data();
         await updateDoc(dirRef, {
           displayName: savedDisplayName,
           role,
           currentProfession,
           previousProfession,
+          gradeLevel,
+          ...(learningGoal ? { learningGoal } : {}),
           completedModules: Math.max(0, Math.min(100, completedModules)),
           totalModules: Math.max(1, Math.min(100, totalModules)),
+          ...(!existingDir.createdAt ? { createdAt: serverTimestamp() } : {}),
           updatedAt: serverTimestamp(),
         });
       }
@@ -178,14 +292,40 @@ export async function syncUserProfile(
       handleFirestoreError(dirErr, OperationType.WRITE, dirPath);
     }
 
+    if (role === 'teacher') {
+      const existingData = teacherRoleSnap?.exists()
+        ? (teacherRoleSnap.data() as Record<string, unknown>)
+        : null;
+      const needsTeacherRoleBootstrap =
+        !existingData ||
+        existingData.teacherEmail !== SOLE_TEACHER_EMAIL ||
+        !Array.isArray(existingData.teacherEmails) ||
+        !existingData.teacherEmails.includes(SOLE_TEACHER_EMAIL);
+      if (needsTeacherRoleBootstrap) {
+        setDoc(teacherRoleRef, {
+          teacherEmail: SOLE_TEACHER_EMAIL,
+          teacherName: SOLE_TEACHER_NAME,
+          previousTeacherEmail: SOLE_TEACHER_EMAIL,
+          teacherEmails: resolvedTeacherEmails,
+          updatedBy: uid,
+          updatedAt: serverTimestamp(),
+        }).catch(() => {});
+      }
+    }
+
     return {
-      uid,
-      displayName: savedDisplayName,
-      email,
-      role,
-      currentProfession,
-      previousProfession,
-      photoUrl: photoUrl || undefined,
+      isNewProfile,
+      profile: {
+        uid,
+        displayName: savedDisplayName,
+        email,
+        role,
+        currentProfession,
+        previousProfession,
+        gradeLevel,
+        learningGoal,
+        photoUrl: photoUrl || undefined,
+      },
     };
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, profilePath);
@@ -198,12 +338,15 @@ export async function updateUserProfileDetails(
     displayName: string;
     currentProfession: string;
     previousProfession: string;
+    gradeLevel?: GradeLevel;
+    learningGoal?: LearningGoal;
   },
   completedModules: number,
-  totalModules: number
+  totalModules: number,
+  activeTeachers: string | string[] = cachedActiveTeacherEmails
 ): Promise<void> {
   const uid = sanitizeId(user.uid);
-  const role = resolveUserRole(user.email);
+  const role = resolveUserRole(user.email, activeTeachers);
   const profilePath = `users/${uid}/private/profile`;
   const dirPath = `studentDirectory/${uid}`;
 
@@ -212,6 +355,9 @@ export async function updateUserProfileDetails(
     updates.currentProfession.trim().slice(0, 100) || 'Student';
   const previousProfession =
     updates.previousProfession.trim().slice(0, 100) || 'Fresher / None';
+  const gradeLevel = sanitizeGradeLevel(updates.gradeLevel || 'class-10');
+  const learningGoal =
+    role === 'student' ? sanitizeLearningGoal(updates.learningGoal) : undefined;
   const email = (user.email || 'unknown@example.com').slice(0, 254);
 
   try {
@@ -225,6 +371,8 @@ export async function updateUserProfileDetails(
         role,
         currentProfession,
         previousProfession,
+        gradeLevel,
+        ...(learningGoal ? { learningGoal } : {}),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -234,6 +382,8 @@ export async function updateUserProfileDetails(
         role,
         currentProfession,
         previousProfession,
+        gradeLevel,
+        ...(learningGoal ? { learningGoal } : {}),
         ...(!snap.data().createdAt ? { createdAt: serverTimestamp() } : {}),
         updatedAt: serverTimestamp(),
       });
@@ -252,6 +402,8 @@ export async function updateUserProfileDetails(
         role,
         currentProfession,
         previousProfession,
+        gradeLevel,
+        ...(learningGoal ? { learningGoal } : {}),
         completedModules: Math.max(0, Math.min(100, completedModules)),
         totalModules: Math.max(1, Math.min(100, totalModules)),
         createdAt: serverTimestamp(),
@@ -263,8 +415,58 @@ export async function updateUserProfileDetails(
         role,
         currentProfession,
         previousProfession,
-        completedModules: Math.max(0, Math.min(100, completedModules)),
-        totalModules: Math.max(1, Math.min(100, totalModules)),
+        gradeLevel,
+        ...(learningGoal ? { learningGoal } : {}),
+        completedModules: Math.max(0, Math.min(100, Math.round(completedModules))),
+        totalModules: Math.max(1, Math.min(100, Math.round(totalModules))),
+        ...(!dirSnap.data().createdAt ? { createdAt: serverTimestamp() } : {}),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, dirPath);
+  }
+}
+
+export async function updateUserGradeLevel(
+  uidRaw: string,
+  gradeLevelRaw: GradeLevel,
+  learningGoalRaw?: LearningGoal
+): Promise<void> {
+  const uid = sanitizeId(uidRaw);
+  const gradeLevel = sanitizeGradeLevel(gradeLevelRaw);
+  const learningGoal = sanitizeLearningGoal(learningGoalRaw);
+  const expectedRole = resolveUserRole(auth.currentUser?.email);
+  const profilePath = `users/${uid}/private/profile`;
+  const dirPath = `studentDirectory/${uid}`;
+
+  try {
+    const profileRef = doc(db, 'users', uid, 'private', 'profile');
+    const snap = await getDoc(profileRef);
+    if (snap.exists()) {
+      const existing = snap.data();
+      await updateDoc(profileRef, {
+        ...(existing.role !== expectedRole ? { role: expectedRole } : {}),
+        gradeLevel,
+        ...(learningGoal ? { learningGoal } : {}),
+        ...(!existing.createdAt ? { createdAt: serverTimestamp() } : {}),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, profilePath);
+  }
+
+  try {
+    const dirRef = doc(db, 'studentDirectory', uid);
+    const dirSnap = await getDoc(dirRef);
+    if (dirSnap.exists()) {
+      const existingDir = dirSnap.data();
+      await updateDoc(dirRef, {
+        ...(existingDir.role !== expectedRole ? { role: expectedRole } : {}),
+        gradeLevel,
+        ...(learningGoal ? { learningGoal } : {}),
+        ...(!existingDir.createdAt ? { createdAt: serverTimestamp() } : {}),
         updatedAt: serverTimestamp(),
       });
     }
@@ -276,16 +478,45 @@ export async function updateUserProfileDetails(
 export async function syncDirectoryCompletionCounts(
   uidRaw: string,
   completedModules: number,
-  totalModules: number
+  totalModules: number,
+  expectedRole?: UserRole
 ): Promise<void> {
   const uid = sanitizeId(uidRaw);
   const dirRef = doc(db, 'studentDirectory', uid);
+  const resolvedRole =
+    expectedRole || resolveUserRole(auth.currentUser?.email);
   try {
     const snap = await getDoc(dirRef);
     if (snap.exists()) {
+      const existing = snap.data();
+      const hasValidLearningGoal =
+        existing.learningGoal === 'studying_in_class' ||
+        existing.learningGoal === 'backup';
       await updateDoc(dirRef, {
-        completedModules: Math.max(0, Math.min(100, completedModules)),
-        totalModules: Math.max(1, Math.min(100, totalModules)),
+        ...(existing.role !== resolvedRole ? { role: resolvedRole } : {}),
+        ...(!existing.createdAt ? { createdAt: serverTimestamp() } : {}),
+        ...(typeof existing.displayName !== 'string' || !existing.displayName.trim()
+          ? { displayName: resolvedRole === 'teacher' ? SOLE_TEACHER_NAME : 'Student' }
+          : {}),
+        ...(typeof existing.currentProfession !== 'string' || !existing.currentProfession.trim()
+          ? {
+              currentProfession:
+                resolvedRole === 'teacher' ? 'Course Teacher & Educator' : 'Student',
+            }
+          : {}),
+        ...(typeof existing.previousProfession !== 'string' || !existing.previousProfession.trim()
+          ? {
+              previousProfession:
+                resolvedRole === 'teacher'
+                  ? 'Academic Researcher'
+                  : 'High School / Fresher',
+            }
+          : {}),
+        ...('learningGoal' in existing && !hasValidLearningGoal
+          ? { learningGoal: deleteField() }
+          : {}),
+        completedModules: Math.max(0, Math.min(100, Math.round(completedModules))),
+        totalModules: Math.max(1, Math.min(100, Math.round(totalModules))),
         updatedAt: serverTimestamp(),
       });
     }
@@ -316,6 +547,13 @@ export function subscribeToUserProfile(
         role: d.role === 'teacher' ? 'teacher' : 'student',
         currentProfession: String(d.currentProfession || 'Student'),
         previousProfession: String(d.previousProfession || 'Fresher / None'),
+        gradeLevel:
+          typeof d.gradeLevel === 'string'
+            ? sanitizeGradeLevel(d.gradeLevel)
+            : d.role === 'teacher'
+            ? 'all'
+            : 'class-10',
+        learningGoal: sanitizeLearningGoal(d.learningGoal),
         photoUrl: typeof d.photoUrl === 'string' ? d.photoUrl : undefined,
       });
     },
@@ -472,6 +710,11 @@ export function subscribeToStudentDirectory(
           role: d.role === 'teacher' ? 'teacher' : 'student',
           currentProfession: String(d.currentProfession || 'Student'),
           previousProfession: String(d.previousProfession || 'Fresher / None'),
+          gradeLevel:
+            typeof d.gradeLevel === 'string'
+              ? sanitizeGradeLevel(d.gradeLevel)
+              : undefined,
+          learningGoal: sanitizeLearningGoal(d.learningGoal),
           completedModules: Number(d.completedModules || 0),
           totalModules: Number(d.totalModules || 2),
         });
@@ -505,6 +748,12 @@ export function subscribeToLessonProgress(
     (snapshot) => {
       const mapped: Record<string, StoredLessonRecord> = {};
       snapshot.forEach((docSnap) => {
+        if (
+          docSnap.id.startsWith('assessment_') ||
+          docSnap.id.startsWith('reward_')
+        ) {
+          return;
+        }
         knownExistingDocs.add(`${uid}/${docSnap.id}`);
         const d = docSnap.data();
         mapped[docSnap.id] = {
@@ -624,6 +873,208 @@ export async function clearUserLessonProgress(
   }
 }
 
+export function subscribeToAssessmentResults(
+  uidRaw: string,
+  onUpdate: (results: Record<string, AssessmentResultRecord>) => void,
+  onError: (err: Error) => void
+): () => void {
+  const uid = sanitizeId(uidRaw);
+  const path = `users/${uid}/lessonProgress`;
+  const q = query(
+    collection(db, 'users', uid, 'lessonProgress'),
+    where('userId', '==', uid)
+  );
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const mapped: Record<string, AssessmentResultRecord> = {};
+      snapshot.forEach((docSnap) => {
+        if (!docSnap.id.startsWith('assessment_')) return;
+        const d = docSnap.data();
+        const ans = (d.answers && typeof d.answers === 'object' ? d.answers : {}) as Record<
+          string,
+          unknown
+        >;
+        const courseId = String(
+          ans.courseId || docSnap.id.slice('assessment_'.length)
+        );
+        const courseTitle = String(
+          ans.courseTitle || d.lessonTitle || 'Course Assessment'
+        );
+        const score = Number(d.score || 0);
+        const total = Math.max(1, Number(d.total || 5));
+        const scorePct =
+          typeof ans.scorePct === 'number'
+            ? Number(ans.scorePct)
+            : Math.round((score / total) * 100);
+        mapped[courseId] = {
+          courseId,
+          courseTitle,
+          score,
+          total,
+          scorePct,
+          passed: Boolean(d.passed),
+          completedAt:
+            typeof ans.completedAt === 'string'
+              ? ans.completedAt
+              : new Date().toISOString(),
+        };
+      });
+      onUpdate(mapped);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    }
+  );
+}
+
+export async function saveAssessmentResult(
+  uidRaw: string,
+  result: AssessmentResultRecord
+): Promise<void> {
+  const uid = sanitizeId(uidRaw);
+  const docId = sanitizeId(`assessment_${result.courseId}`);
+  const path = `users/${uid}/lessonProgress/${docId}`;
+  const ref = doc(db, 'users', uid, 'lessonProgress', docId);
+
+  const safeScore = Math.max(0, Math.min(50, Math.trunc(result.score)));
+  const safeTotal = Math.max(1, Math.min(50, Math.trunc(result.total)));
+
+  try {
+    const snap = await getDoc(ref);
+    const payload = {
+      lessonTitle: result.courseTitle.slice(0, 200) || 'Course Assessment',
+      personalNotes: '',
+      notes: null,
+      questions: [],
+      answers: {
+        courseId: result.courseId.slice(0, 128),
+        courseTitle: result.courseTitle.slice(0, 200),
+        scorePct: Math.max(0, Math.min(100, Math.round(result.scorePct))),
+        completedAt: result.completedAt,
+      },
+      submitted: true,
+      score: safeScore,
+      total: safeTotal,
+      passed: Boolean(result.passed),
+      updatedAt: serverTimestamp(),
+    };
+
+    if (!snap.exists()) {
+      await setDoc(ref, {
+        userId: uid,
+        lessonId: docId,
+        isCustomUpload: false,
+        ...payload,
+        createdAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(ref, payload);
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export function subscribeToFreeCourseReward(
+  uidRaw: string,
+  onUpdate: (reward: ClaimedFreeCourseReward | null) => void,
+  onError: (err: Error) => void
+): () => void {
+  const uid = sanitizeId(uidRaw);
+  const docId = 'reward_free_course';
+  const path = `users/${uid}/lessonProgress/${docId}`;
+  return onSnapshot(
+    doc(db, 'users', uid, 'lessonProgress', docId),
+    (snap) => {
+      if (!snap.exists()) {
+        onUpdate(null);
+        return;
+      }
+      const d = snap.data();
+      const ans = (d.answers && typeof d.answers === 'object' ? d.answers : {}) as Record<
+        string,
+        unknown
+      >;
+      if (!ans.courseId) {
+        onUpdate(null);
+        return;
+      }
+      onUpdate({
+        courseId: String(ans.courseId),
+        courseTitle: String(ans.courseTitle || d.lessonTitle || 'Course'),
+        originalPrice: sanitizePrice(Number(ans.originalPrice || 0)),
+        currency: sanitizeCurrency(
+          typeof ans.currency === 'string' ? ans.currency : undefined
+        ),
+        unlockedCount: Number(d.score || 5),
+        claimedAt:
+          typeof ans.claimedAt === 'string'
+            ? ans.claimedAt
+            : new Date().toISOString(),
+      });
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.GET, path);
+      } catch (wrapped) {
+        onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    }
+  );
+}
+
+export async function saveFreeCourseRewardClaim(
+  uidRaw: string,
+  reward: ClaimedFreeCourseReward
+): Promise<void> {
+  const uid = sanitizeId(uidRaw);
+  const docId = 'reward_free_course';
+  const path = `users/${uid}/lessonProgress/${docId}`;
+  const ref = doc(db, 'users', uid, 'lessonProgress', docId);
+
+  try {
+    const snap = await getDoc(ref);
+    const payload = {
+      lessonTitle: reward.courseTitle.slice(0, 200) || 'Free Reward Course',
+      personalNotes: '',
+      notes: null,
+      questions: [],
+      answers: {
+        courseId: reward.courseId.slice(0, 128),
+        courseTitle: reward.courseTitle.slice(0, 200),
+        originalPrice: sanitizePrice(reward.originalPrice),
+        currency: sanitizeCurrency(reward.currency),
+        claimedAt: reward.claimedAt,
+      },
+      submitted: true,
+      score: Math.max(5, Math.min(50, Math.trunc(reward.unlockedCount))),
+      total: 6,
+      passed: true,
+      updatedAt: serverTimestamp(),
+    };
+
+    if (!snap.exists()) {
+      await setDoc(ref, {
+        userId: uid,
+        lessonId: docId,
+        isCustomUpload: false,
+        ...payload,
+        createdAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(ref, payload);
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
 export function extractExternalMediaKey(rawInput: string): string | null {
   const trimmed = rawInput.trim();
   if (!trimmed) return null;
@@ -717,6 +1168,10 @@ export function subscribeToPublishedCourses(
           courseId: String(d.courseId || docSnap.id),
           title: String(d.title || 'Course'),
           track: String(d.track || 'General Track'),
+          gradeLevel:
+            typeof d.gradeLevel === 'string'
+              ? sanitizeGradeLevel(d.gradeLevel)
+              : 'all',
           description: String(d.description || ''),
           price: sanitizePrice(Number(d.price || 0)),
           currency: sanitizeCurrency(
@@ -742,6 +1197,7 @@ export async function createPublishedCourse(
   payload: {
     title: string;
     track: string;
+    gradeLevel?: GradeLevel;
     description: string;
     price: number;
     currency: CurrencyCode;
@@ -755,11 +1211,13 @@ export async function createPublishedCourse(
 
   const price = sanitizePrice(payload.price);
   const currency = sanitizeCurrency(payload.currency);
+  const gradeLevel = sanitizeGradeLevel(payload.gradeLevel || 'all');
 
   const docData = {
     courseId,
     title: payload.title.trim().slice(0, 200) || 'Untitled Course',
     track: payload.track.trim().slice(0, 100) || 'General Track',
+    gradeLevel,
     description: payload.description.trim().slice(0, 1000),
     price,
     currency,
@@ -775,6 +1233,7 @@ export async function createPublishedCourse(
       courseId: docData.courseId,
       title: docData.title,
       track: docData.track,
+      gradeLevel,
       description: docData.description,
       price,
       currency,
@@ -1011,6 +1470,10 @@ export function subscribeToLiveClasses(
               : undefined,
           title: String(d.title || 'Live Online Class'),
           description: String(d.description || ''),
+          gradeLevel:
+            typeof d.gradeLevel === 'string'
+              ? sanitizeGradeLevel(d.gradeLevel)
+              : 'all',
           scheduledAt: String(d.scheduledAt || ''),
           durationMinutes: Math.max(5, Math.min(600, Number(d.durationMinutes || 60))),
           status,
@@ -1049,6 +1512,7 @@ export async function createLiveClass(
     courseId?: string;
     title: string;
     description: string;
+    gradeLevel?: GradeLevel;
     scheduledAt: string;
     durationMinutes: number;
     status: LiveClassStatus;
@@ -1067,6 +1531,7 @@ export async function createLiveClass(
 
   const price = sanitizePrice(payload.price);
   const currency = sanitizeCurrency(payload.currency);
+  const gradeLevel = sanitizeGradeLevel(payload.gradeLevel || 'all');
   const durationMinutes = Math.max(
     5,
     Math.min(600, Math.trunc(payload.durationMinutes || 60))
@@ -1076,6 +1541,7 @@ export async function createLiveClass(
     classId,
     title: payload.title.trim().slice(0, 200) || 'Live Online Class',
     description: payload.description.trim().slice(0, 1000),
+    gradeLevel,
     scheduledAt:
       payload.scheduledAt.trim().slice(0, 80) || new Date().toISOString(),
     durationMinutes,
@@ -1107,6 +1573,7 @@ export async function createLiveClass(
         typeof docData.courseId === 'string' ? docData.courseId : undefined,
       title: String(docData.title),
       description: String(docData.description),
+      gradeLevel,
       scheduledAt: String(docData.scheduledAt),
       durationMinutes,
       status: payload.status,
@@ -1153,6 +1620,169 @@ export async function deleteLiveClass(classIdRaw: string): Promise<void> {
   const path = `liveClasses/${classId}`;
   try {
     await deleteDoc(doc(db, 'liveClasses', classId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export function subscribeToPublishedAssessments(
+  onUpdate: (assessments: ClassAssessmentRecord[]) => void,
+  onError: (err: Error) => void
+): () => void {
+  const path = 'assessments';
+  const q = query(
+    collection(db, 'assessments'),
+    where('isPublished', '==', true)
+  );
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: ClassAssessmentRecord[] = [];
+      snapshot.forEach((docSnap) => {
+        const d = docSnap.data();
+        const frequency: AssessmentFrequency =
+          d.frequency === 'daily' ? 'daily' : 'class';
+        const rawQuestions = Array.isArray(d.questions) ? d.questions : [];
+        const questions: AssessmentQuestionItem[] = rawQuestions
+          .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+          .slice(0, 20)
+          .map((qItem, idx) => ({
+            id: String(qItem.id || `q_${idx + 1}`),
+            prompt: String(qItem.prompt || ''),
+            options: Array.isArray(qItem.options)
+              ? qItem.options.map(String).slice(0, 6)
+              : ['Option A', 'Option B', 'Option C', 'Option D'],
+            correctIndex: Math.max(0, Math.min(5, Math.trunc(Number(qItem.correctIndex || 0)))),
+          }))
+          .filter((qItem) => qItem.prompt.trim().length > 0);
+
+        if (questions.length === 0) return;
+
+        list.push({
+          assessmentId: String(d.assessmentId || docSnap.id),
+          title: String(d.title || 'Class Assessment'),
+          description: String(d.description || ''),
+          gradeLevel: sanitizeGradeLevel(d.gradeLevel || 'all'),
+          frequency,
+          scheduledDate:
+            typeof d.scheduledDate === 'string' ? d.scheduledDate : undefined,
+          courseId:
+            typeof d.courseId === 'string' && d.courseId.trim()
+              ? d.courseId
+              : undefined,
+          passingScorePct: Math.max(
+            1,
+            Math.min(100, Math.trunc(Number(d.passingScorePct || 80)))
+          ),
+          questions,
+          isPublished: Boolean(d.isPublished),
+        });
+      });
+      onUpdate(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    }
+  );
+}
+
+export async function createClassAssessment(
+  uidRaw: string,
+  payload: {
+    title: string;
+    description: string;
+    gradeLevel: GradeLevel;
+    frequency: AssessmentFrequency;
+    scheduledDate?: string;
+    courseId?: string;
+    passingScorePct: number;
+    questions: AssessmentQuestionItem[];
+  }
+): Promise<ClassAssessmentRecord> {
+  const uid = sanitizeId(uidRaw);
+  const assessmentId = sanitizeId(
+    `assess_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
+  );
+  const path = `assessments/${assessmentId}`;
+
+  const gradeLevel = sanitizeGradeLevel(payload.gradeLevel || 'class-1');
+  const frequency: AssessmentFrequency =
+    payload.frequency === 'daily' ? 'daily' : 'class';
+  const passingScorePct = Math.max(
+    1,
+    Math.min(100, Math.trunc(payload.passingScorePct || 80))
+  );
+
+  const sanitizedQuestions: AssessmentQuestionItem[] = payload.questions
+    .slice(0, 20)
+    .map((q, idx) => ({
+      id: sanitizeId(q.id || `q_${idx + 1}`),
+      prompt: q.prompt.trim().slice(0, 400),
+      options: q.options.slice(0, 4).map((o) => o.trim().slice(0, 200)),
+      correctIndex: Math.max(0, Math.min(3, Math.trunc(q.correctIndex || 0))),
+    }))
+    .filter((q) => q.prompt.length > 0 && q.options.every((o) => o.length > 0));
+
+  if (sanitizedQuestions.length === 0) {
+    throw new Error('Please add at least 1 complete question with options.');
+  }
+
+  const docData: Record<string, unknown> = {
+    assessmentId,
+    title: payload.title.trim().slice(0, 200) || 'Class Assessment',
+    description: payload.description.trim().slice(0, 1000),
+    gradeLevel,
+    frequency,
+    passingScorePct,
+    questions: sanitizedQuestions,
+    isPublished: true,
+    createdBy: uid,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  if (payload.scheduledDate && payload.scheduledDate.trim()) {
+    docData.scheduledDate = payload.scheduledDate.trim().slice(0, 30);
+  }
+  if (payload.courseId && payload.courseId.trim()) {
+    docData.courseId = sanitizeId(payload.courseId);
+  }
+
+  try {
+    await setDoc(doc(db, 'assessments', assessmentId), docData);
+    return {
+      assessmentId,
+      title: String(docData.title),
+      description: String(docData.description),
+      gradeLevel,
+      frequency,
+      scheduledDate:
+        typeof docData.scheduledDate === 'string'
+          ? docData.scheduledDate
+          : undefined,
+      courseId:
+        typeof docData.courseId === 'string' ? docData.courseId : undefined,
+      passingScorePct,
+      questions: sanitizedQuestions,
+      isPublished: true,
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function deleteClassAssessment(
+  assessmentIdRaw: string
+): Promise<void> {
+  const assessmentId = sanitizeId(assessmentIdRaw);
+  const path = `assessments/${assessmentId}`;
+  try {
+    await deleteDoc(doc(db, 'assessments', assessmentId));
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }
@@ -1209,6 +1839,137 @@ export async function setBuiltInModuleHidden(
       updatedBy: uid,
       updatedAt: serverTimestamp(),
     });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export function subscribeToTeacherRoleConfig(
+  onUpdate: (config: TeacherRoleConfig) => void,
+  onError: (err: Error) => void
+): () => void {
+  const path = 'courseSettings/teacherRole';
+  return onSnapshot(
+    doc(db, 'courseSettings', 'teacherRole'),
+    (snap) => {
+      const rawEmails = snap.exists() ? snap.data().teacherEmails : undefined;
+      const teacherEmails = normalizeTeacherEmails(rawEmails);
+      cachedActiveTeacherEmails = teacherEmails;
+      onUpdate({
+        teacherEmail: SOLE_TEACHER_EMAIL,
+        teacherName: SOLE_TEACHER_NAME,
+        previousTeacherEmail: SOLE_TEACHER_EMAIL,
+        teacherEmails,
+      });
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.GET, path);
+      } catch (wrapped) {
+        onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    }
+  );
+}
+
+export async function addCoTeacher(
+  currentTeacherUser: User,
+  targetEmailRaw: string,
+  currentConfig: TeacherRoleConfig
+): Promise<TeacherRoleConfig> {
+  const targetEmail = targetEmailRaw.trim().toLowerCase().slice(0, 254);
+  const currentEmail = (currentTeacherUser.email || '')
+    .trim()
+    .toLowerCase()
+    .slice(0, 254);
+
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(targetEmail)) {
+    throw new Error('Please enter a valid Google email address.');
+  }
+  if (!currentEmail) {
+    throw new Error('Signed-in teacher email is missing.');
+  }
+
+  const existingEmails = normalizeTeacherEmails(currentConfig.teacherEmails);
+  if (existingEmails.includes(targetEmail)) {
+    throw new Error(`${targetEmail} already has Teacher permissions.`);
+  }
+  if (existingEmails.length >= 25) {
+    throw new Error('Maximum of 25 Teachers reached.');
+  }
+
+  const nextEmails = normalizeTeacherEmails([
+    ...existingEmails,
+    currentEmail,
+    targetEmail,
+  ]);
+  const uid = sanitizeId(currentTeacherUser.uid);
+  const path = 'courseSettings/teacherRole';
+
+  try {
+    await setDoc(doc(db, 'courseSettings', 'teacherRole'), {
+      teacherEmail: SOLE_TEACHER_EMAIL,
+      teacherName: SOLE_TEACHER_NAME,
+      previousTeacherEmail: SOLE_TEACHER_EMAIL,
+      teacherEmails: nextEmails,
+      updatedBy: uid,
+      updatedAt: serverTimestamp(),
+    });
+    cachedActiveTeacherEmails = nextEmails;
+    return {
+      teacherEmail: SOLE_TEACHER_EMAIL,
+      teacherName: SOLE_TEACHER_NAME,
+      previousTeacherEmail: SOLE_TEACHER_EMAIL,
+      teacherEmails: nextEmails,
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function removeCoTeacher(
+  currentTeacherUser: User,
+  targetEmailRaw: string,
+  currentConfig: TeacherRoleConfig
+): Promise<TeacherRoleConfig> {
+  const targetEmail = targetEmailRaw.trim().toLowerCase().slice(0, 254);
+  const currentEmail = (currentTeacherUser.email || '')
+    .trim()
+    .toLowerCase()
+    .slice(0, 254);
+
+  if (targetEmail === SOLE_TEACHER_EMAIL) {
+    throw new Error(
+      `Primary Teacher (${SOLE_TEACHER_EMAIL}) cannot be removed.`
+    );
+  }
+  if (targetEmail === currentEmail) {
+    throw new Error('You cannot remove your own Teacher role.');
+  }
+
+  const existingEmails = normalizeTeacherEmails(currentConfig.teacherEmails);
+  const nextEmails = normalizeTeacherEmails(
+    existingEmails.filter((email) => email !== targetEmail).concat(currentEmail)
+  );
+  const uid = sanitizeId(currentTeacherUser.uid);
+  const path = 'courseSettings/teacherRole';
+
+  try {
+    await setDoc(doc(db, 'courseSettings', 'teacherRole'), {
+      teacherEmail: SOLE_TEACHER_EMAIL,
+      teacherName: SOLE_TEACHER_NAME,
+      previousTeacherEmail: SOLE_TEACHER_EMAIL,
+      teacherEmails: nextEmails,
+      updatedBy: uid,
+      updatedAt: serverTimestamp(),
+    });
+    cachedActiveTeacherEmails = nextEmails;
+    return {
+      teacherEmail: SOLE_TEACHER_EMAIL,
+      teacherName: SOLE_TEACHER_NAME,
+      previousTeacherEmail: SOLE_TEACHER_EMAIL,
+      teacherEmails: nextEmails,
+    };
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
   }

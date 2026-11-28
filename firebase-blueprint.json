@@ -35,6 +35,29 @@
           "minLength": 1,
           "maxLength": 100
         },
+        "gradeLevel": {
+          "type": "string",
+          "enum": [
+            "all",
+            "fresher",
+            "intermediate",
+            "professional",
+            "class-1",
+            "class-2",
+            "class-3",
+            "class-4",
+            "class-5",
+            "class-6",
+            "class-7",
+            "class-8",
+            "class-9",
+            "class-10"
+          ]
+        },
+        "learningGoal": {
+          "type": "string",
+          "enum": ["studying_in_class", "backup"]
+        },
         "photoUrl": {
           "type": "string",
           "maxLength": 1000
@@ -138,6 +161,29 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 100
+        },
+        "gradeLevel": {
+          "type": "string",
+          "enum": [
+            "all",
+            "fresher",
+            "intermediate",
+            "professional",
+            "class-1",
+            "class-2",
+            "class-3",
+            "class-4",
+            "class-5",
+            "class-6",
+            "class-7",
+            "class-8",
+            "class-9",
+            "class-10"
+          ]
+        },
+        "learningGoal": {
+          "type": "string",
+          "enum": ["studying_in_class", "backup"]
         },
         "completedModules": {
           "type": "integer"
@@ -259,6 +305,25 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 100
+        },
+        "gradeLevel": {
+          "type": "string",
+          "enum": [
+            "all",
+            "fresher",
+            "intermediate",
+            "professional",
+            "class-1",
+            "class-2",
+            "class-3",
+            "class-4",
+            "class-5",
+            "class-6",
+            "class-7",
+            "class-8",
+            "class-9",
+            "class-10"
+          ]
         },
         "description": {
           "type": "string",
@@ -408,6 +473,25 @@
           "type": "string",
           "maxLength": 1000
         },
+        "gradeLevel": {
+          "type": "string",
+          "enum": [
+            "all",
+            "fresher",
+            "intermediate",
+            "professional",
+            "class-1",
+            "class-2",
+            "class-3",
+            "class-4",
+            "class-5",
+            "class-6",
+            "class-7",
+            "class-8",
+            "class-9",
+            "class-10"
+          ]
+        },
         "scheduledAt": {
           "type": "string",
           "minLength": 1,
@@ -494,6 +578,145 @@
         }
       },
       "required": ["hiddenIds", "updatedBy", "updatedAt"]
+    },
+    "TeacherRoleConfig": {
+      "title": "TeacherRoleConfig",
+      "description": "Active Teacher roster in /courseSettings/teacherRole enabling active teachers (with permanent Primary Teacher Kartavya Pal) to appoint additional co-teachers without losing their own Teacher role.",
+      "type": "object",
+      "properties": {
+        "teacherEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "teacherName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "previousTeacherEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "teacherEmails": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "email"
+          }
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "teacherEmail",
+        "teacherName",
+        "previousTeacherEmail",
+        "teacherEmails",
+        "updatedBy",
+        "updatedAt"
+      ]
+    },
+    "ClassAssessment": {
+      "title": "ClassAssessment",
+      "description": "Class 1-10 and Fresher daily basis or subject assessment created by the active teacher.",
+      "type": "object",
+      "properties": {
+        "assessmentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "gradeLevel": {
+          "type": "string",
+          "enum": [
+            "all",
+            "fresher",
+            "intermediate",
+            "professional",
+            "class-1",
+            "class-2",
+            "class-3",
+            "class-4",
+            "class-5",
+            "class-6",
+            "class-7",
+            "class-8",
+            "class-9",
+            "class-10"
+          ]
+        },
+        "frequency": {
+          "type": "string",
+          "enum": ["daily", "class"]
+        },
+        "scheduledDate": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "courseId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "passingScorePct": {
+          "type": "integer"
+        },
+        "questions": {
+          "type": "array"
+        },
+        "isPublished": {
+          "type": "boolean"
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "assessmentId",
+        "title",
+        "gradeLevel",
+        "frequency",
+        "passingScorePct",
+        "questions",
+        "isPublished",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -511,19 +734,23 @@
     },
     "/studentDirectory/{userId}": {
       "schema": { "$ref": "#/entities/StudentDirectoryEntry" },
-      "description": "Non-PII directory of learner roles, current/previous professions, and course completion counts visible to the single teacher Kartavya Pal."
+      "description": "Non-PII directory of learner roles, current/previous professions, grade level, and course completion counts visible to the active teacher."
     },
     "/courses/{courseId}": {
       "schema": { "$ref": "#/entities/Course" },
-      "description": "Published and priced courses created by the sole teacher Kartavya Pal."
+      "description": "Published and priced courses created by the active teacher."
     },
     "/courseModules/{moduleId}": {
       "schema": { "$ref": "#/entities/CourseModule" },
-      "description": "Published course video modules managed exclusively by Kartavya Pal."
+      "description": "Published course video modules managed exclusively by the active teacher."
     },
     "/liveClasses/{classId}": {
       "schema": { "$ref": "#/entities/LiveClass" },
-      "description": "Published and priced live online classes managed exclusively by Kartavya Pal."
+      "description": "Published and priced live online classes managed exclusively by the active teacher."
+    },
+    "/assessments/{assessmentId}": {
+      "schema": { "$ref": "#/entities/ClassAssessment" },
+      "description": "Class 1-10 and Fresher daily basis or subject assessments managed by the active teacher."
     },
     "/courseSettings/{settingId}": {
       "schema": { "$ref": "#/entities/CourseSettings" },

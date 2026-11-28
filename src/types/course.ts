@@ -4,6 +4,118 @@ export const SOLE_TEACHER_EMAIL = 'kartavyapal251@gmail.com';
 export const SOLE_TEACHER_NAME = 'Kartavya Pal';
 export const DEFAULT_COURSE_ID = 'default-systems-track';
 
+export type GradeLevel =
+  | 'all'
+  | 'fresher'
+  | 'intermediate'
+  | 'professional'
+  | 'class-1'
+  | 'class-2'
+  | 'class-3'
+  | 'class-4'
+  | 'class-5'
+  | 'class-6'
+  | 'class-7'
+  | 'class-8'
+  | 'class-9'
+  | 'class-10';
+
+export const ALLOWED_GRADE_LEVELS: GradeLevel[] = [
+  'all',
+  'fresher',
+  'intermediate',
+  'professional',
+  'class-1',
+  'class-2',
+  'class-3',
+  'class-4',
+  'class-5',
+  'class-6',
+  'class-7',
+  'class-8',
+  'class-9',
+  'class-10',
+];
+
+export const GRADE_LEVEL_OPTIONS: Array<{
+  value: GradeLevel;
+  label: string;
+  shortLabel: string;
+}> = [
+  { value: 'all', label: 'All Classes (1–10 & Backup)', shortLabel: 'All Classes' },
+  { value: 'fresher', label: 'Fresher (Backup / Starter)', shortLabel: 'Fresher' },
+  { value: 'intermediate', label: 'Intermediate (Backup)', shortLabel: 'Intermediate' },
+  { value: 'professional', label: 'Professional (Backup)', shortLabel: 'Professional' },
+  { value: 'class-1', label: 'Class 1', shortLabel: 'Class 1' },
+  { value: 'class-2', label: 'Class 2', shortLabel: 'Class 2' },
+  { value: 'class-3', label: 'Class 3', shortLabel: 'Class 3' },
+  { value: 'class-4', label: 'Class 4', shortLabel: 'Class 4' },
+  { value: 'class-5', label: 'Class 5', shortLabel: 'Class 5' },
+  { value: 'class-6', label: 'Class 6', shortLabel: 'Class 6' },
+  { value: 'class-7', label: 'Class 7', shortLabel: 'Class 7' },
+  { value: 'class-8', label: 'Class 8', shortLabel: 'Class 8' },
+  { value: 'class-9', label: 'Class 9', shortLabel: 'Class 9' },
+  { value: 'class-10', label: 'Class 10', shortLabel: 'Class 10' },
+];
+
+export const STUDENT_CLASS_OPTIONS = GRADE_LEVEL_OPTIONS.filter(
+  (g) => g.value !== 'all'
+);
+
+export const CLASS_ONLY_OPTIONS = GRADE_LEVEL_OPTIONS.filter((g) =>
+  g.value.startsWith('class-')
+);
+
+export const BACKUP_LEVEL_OPTIONS = GRADE_LEVEL_OPTIONS.filter(
+  (g) =>
+    g.value === 'fresher' ||
+    g.value === 'intermediate' ||
+    g.value === 'professional'
+);
+
+export function isBackupGradeLevel(grade?: GradeLevel): boolean {
+  return (
+    grade === 'fresher' ||
+    grade === 'intermediate' ||
+    grade === 'professional'
+  );
+}
+
+export function isSchoolClassGradeLevel(grade?: GradeLevel): boolean {
+  return typeof grade === 'string' && grade.startsWith('class-');
+}
+
+export function sanitizeGradeLevel(raw: unknown): GradeLevel {
+  if (typeof raw === 'string') {
+    const cleaned = raw.trim().toLowerCase() as GradeLevel;
+    if (ALLOWED_GRADE_LEVELS.includes(cleaned)) {
+      return cleaned;
+    }
+  }
+  return 'fresher';
+}
+
+export function formatGradeLevelLabel(grade?: GradeLevel): string {
+  if (!grade) return 'All Classes';
+  const match = GRADE_LEVEL_OPTIONS.find((g) => g.value === grade);
+  return match ? match.shortLabel : 'All Classes';
+}
+
+export type LearningGoal = 'studying_in_class' | 'backup';
+
+export function sanitizeLearningGoal(raw: unknown): LearningGoal | undefined {
+  if (typeof raw === 'string') {
+    const cleaned = raw.trim().toLowerCase();
+    if (cleaned === 'backup') return 'backup';
+    if (cleaned === 'studying_in_class') return 'studying_in_class';
+  }
+  return undefined;
+}
+
+export function formatLearningGoalLabel(goal?: LearningGoal): string {
+  return goal === 'backup' ? 'Learn Backup & Revision' : 'Studying in Class';
+}
+
 export type CurrencyCode = 'INR' | 'USD' | 'EUR';
 
 export function formatPriceLabel(
@@ -25,6 +137,8 @@ export interface UserProfileData {
   role: UserRole;
   currentProfession: string;
   previousProfession: string;
+  gradeLevel?: GradeLevel;
+  learningGoal?: LearningGoal;
   photoUrl?: string;
 }
 
@@ -41,6 +155,8 @@ export interface StudentDirectoryRecord {
   role: UserRole;
   currentProfession: string;
   previousProfession: string;
+  gradeLevel?: GradeLevel;
+  learningGoal?: LearningGoal;
   completedModules: number;
   totalModules: number;
 }
@@ -49,6 +165,7 @@ export interface CourseRecord {
   courseId: string;
   title: string;
   track: string;
+  gradeLevel?: GradeLevel;
   description: string;
   price: number;
   currency: CurrencyCode;
@@ -87,6 +204,7 @@ export interface LiveClassRecord {
   courseId?: string;
   title: string;
   description: string;
+  gradeLevel?: GradeLevel;
   scheduledAt: string;
   durationMinutes: number;
   status: LiveClassStatus;
@@ -118,6 +236,29 @@ export interface CourseLesson {
   completedAt?: string;
 }
 
+export type AssessmentFrequency = 'daily' | 'class';
+
+export interface AssessmentQuestionItem {
+  id: string;
+  prompt: string;
+  options: string[];
+  correctIndex: number;
+}
+
+export interface ClassAssessmentRecord {
+  assessmentId: string;
+  title: string;
+  description: string;
+  gradeLevel: GradeLevel;
+  frequency: AssessmentFrequency;
+  scheduledDate?: string;
+  courseId?: string;
+  passingScorePct: number;
+  questions: AssessmentQuestionItem[];
+  isPublished: boolean;
+  isBuiltInDaily?: boolean;
+}
+
 export type AppPage =
   | 'courses'
   | 'live'
@@ -125,3 +266,19 @@ export type AppPage =
   | 'completion'
   | 'profile'
   | 'teacher';
+
+export interface TeacherRoleConfig {
+  teacherEmail: string;
+  teacherName: string;
+  previousTeacherEmail?: string;
+  teacherEmails: string[];
+}
+
+export interface ClaimedFreeCourseReward {
+  courseId: string;
+  courseTitle: string;
+  originalPrice: number;
+  currency: CurrencyCode;
+  unlockedCount: number;
+  claimedAt: string;
+}

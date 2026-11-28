@@ -10,7 +10,11 @@ import {
   X,
 } from 'lucide-react';
 import { extractExternalMediaKey } from '../services/courseSync';
-import { CurrencyCode } from '../types/course';
+import {
+  CurrencyCode,
+  GRADE_LEVEL_OPTIONS,
+  GradeLevel,
+} from '../types/course';
 
 export interface QueuedCourseModuleDraft {
   id: string;
@@ -27,6 +31,7 @@ interface CreateCourseModalProps {
   onCreateCourse: (data: {
     title: string;
     track: string;
+    gradeLevel: GradeLevel;
     description: string;
     price: number;
     currency: CurrencyCode;
@@ -42,6 +47,7 @@ export const CreateCourseModal: React.FC<CreateCourseModalProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [title, setTitle] = useState('');
   const [track, setTrack] = useState('');
+  const [gradeLevel, setGradeLevel] = useState<GradeLevel>('class-1');
   const [description, setDescription] = useState('');
   const [priceInput, setPriceInput] = useState('0');
   const [currency, setCurrency] = useState<CurrencyCode>('INR');
@@ -154,6 +160,7 @@ export const CreateCourseModal: React.FC<CreateCourseModalProps> = ({
       await onCreateCourse({
         title: title.trim(),
         track: track.trim(),
+        gradeLevel,
         description:
           description.trim() ||
           'Watch each video lecture, write your personal study notes, and mark modules complete to track your course progress.',
@@ -163,6 +170,7 @@ export const CreateCourseModal: React.FC<CreateCourseModalProps> = ({
       });
       setTitle('');
       setTrack('');
+      setGradeLevel('class-1');
       setDescription('');
       setPriceInput('0');
       setCurrency('INR');
@@ -258,7 +266,28 @@ export const CreateCourseModal: React.FC<CreateCourseModalProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div>
+              <label
+                htmlFor="course-grade-select"
+                className="block text-sm font-medium text-slate-800 mb-1.5"
+              >
+                Class / Level
+              </label>
+              <select
+                id="course-grade-select"
+                value={gradeLevel}
+                onChange={(e) => setGradeLevel(e.target.value as GradeLevel)}
+                className="w-full px-3.5 py-2.5 text-sm text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-600"
+              >
+                {GRADE_LEVEL_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
             <div>
               <label
                 htmlFor="course-price-input"

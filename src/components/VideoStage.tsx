@@ -1,5 +1,5 @@
 import React from 'react';
-import { CheckCircle2, PlayCircle, Trash2 } from 'lucide-react';
+import { BookOpen, CheckCircle2, PlayCircle, Trash2 } from 'lucide-react';
 import { CourseLesson } from '../types/course';
 import { StreamVideoPlayer } from './StreamVideoPlayer';
 
@@ -30,8 +30,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
   isTeacher,
   onRemoveLesson,
 }) => {
-  const canDeleteLesson = (lesson: CourseLesson) =>
-    isTeacher || Boolean(lesson.isCustomUpload);
+  const canDeleteLesson = (_lesson: CourseLesson) => isTeacher;
 
   return (
     <section id="video-stage" className="space-y-5">
@@ -110,7 +109,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
         )}
       </div>
 
-      {/* Interactive Video Theater */}
+      {/* Interactive Video / Concept Study Theater */}
       {activeLesson ? (
         <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
           <div className="bg-slate-950 aspect-video w-full relative flex items-center justify-center">
@@ -138,13 +137,41 @@ export const VideoStage: React.FC<VideoStageProps> = ({
               >
                 Your browser does not support HTML5 video playback.
               </video>
+            ) : activeLesson.keyTopics && activeLesson.keyTopics.length > 0 ? (
+              <div className="w-full h-full bg-gradient-to-br from-slate-900 via-slate-950 to-sky-950 p-6 sm:p-10 flex flex-col justify-center overflow-y-auto text-left">
+                <div className="max-w-2xl mx-auto w-full space-y-4">
+                  <div className="inline-flex items-center gap-2 text-xs font-semibold text-sky-300">
+                    <BookOpen className="w-4 h-4" aria-hidden="true" />
+                    <span>{activeLesson.durationLabel}</span>
+                  </div>
+                  <h3 className="font-display text-xl sm:text-2xl font-bold text-white leading-snug">
+                    {activeLesson.title}
+                  </h3>
+                  <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                    {activeLesson.topicContext}
+                  </p>
+                  <ul className="space-y-2 pt-2 border-t border-white/10">
+                    {activeLesson.keyTopics.map((topic, idx) => (
+                      <li
+                        key={idx}
+                        className="flex items-start gap-2.5 text-xs sm:text-sm text-slate-100"
+                      >
+                        <span className="font-mono text-sky-400 font-semibold shrink-0">
+                          {String(idx + 1).padStart(2, '0')}.
+                        </span>
+                        <span>{topic}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
             ) : (
               <div className="px-6 text-center space-y-2 max-w-md">
                 <p className="font-display text-base font-semibold text-white">
-                  Cloud-Saved Custom Module
+                  Lecture Video Unavailable
                 </p>
                 <p className="text-xs text-slate-300 leading-relaxed">
-                  Your personal study notes and completion status for this uploaded lecture are saved in your account. Use Upload Video to re-attach the local video file if you want to replay it.
+                  Your personal study notes and completion status for this module remain saved in your account.
                 </p>
               </div>
             )}
@@ -216,7 +243,9 @@ export const VideoStage: React.FC<VideoStageProps> = ({
         </div>
       ) : (
         <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-sm text-slate-500">
-          Select or add a lecture module to begin watching.
+          {isTeacher
+            ? 'Select or add a lecture module to begin watching.'
+            : 'Select a lecture module above to begin watching.'}
         </div>
       )}
     </section>

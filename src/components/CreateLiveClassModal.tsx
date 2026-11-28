@@ -4,6 +4,8 @@ import { extractExternalMediaKey } from '../services/courseSync';
 import {
   CourseRecord,
   CurrencyCode,
+  GRADE_LEVEL_OPTIONS,
+  GradeLevel,
   LiveClassStatus,
   LiveClassStreamType,
 } from '../types/course';
@@ -16,6 +18,7 @@ interface CreateLiveClassModalProps {
     courseId?: string;
     title: string;
     description: string;
+    gradeLevel: GradeLevel;
     scheduledAt: string;
     durationMinutes: number;
     status: LiveClassStatus;
@@ -41,6 +44,7 @@ export const CreateLiveClassModal: React.FC<CreateLiveClassModalProps> = ({
 }) => {
   const [title, setTitle] = useState('');
   const [courseId, setCourseId] = useState('');
+  const [gradeLevel, setGradeLevel] = useState<GradeLevel>('class-1');
   const [description, setDescription] = useState('');
   const [scheduledAt, setScheduledAt] = useState(getDefaultScheduleValue);
   const [durationMinutes, setDurationMinutes] = useState('60');
@@ -87,7 +91,7 @@ export const CreateLiveClassModal: React.FC<CreateLiveClassModalProps> = ({
     let streamUrl: string | undefined;
 
     if (streamType === 'live_broadcast') {
-      // Built-in Live Studio uses live WebRTC camera/screen broadcast inside LuminaCourse
+      // Built-in Live Studio uses live WebRTC camera/screen broadcast inside Gyana Pulse
     } else if (streamType === 'external_stream') {
       const extracted = extractExternalMediaKey(maskedStreamLink);
       if (!extracted) {
@@ -121,7 +125,8 @@ export const CreateLiveClassModal: React.FC<CreateLiveClassModalProps> = ({
         title: title.trim(),
         description:
           description.trim() ||
-          'Interactive live online session conducted by Kartavya Pal.',
+          'Interactive live online session conducted by your course teacher.',
+        gradeLevel,
         scheduledAt: scheduledAt || getDefaultScheduleValue(),
         durationMinutes: parsedDuration,
         status,
@@ -133,6 +138,7 @@ export const CreateLiveClassModal: React.FC<CreateLiveClassModalProps> = ({
       });
       setTitle('');
       setCourseId('');
+      setGradeLevel('class-1');
       setDescription('');
       setPriceInput('0');
       setMaskedStreamLink('');
@@ -188,7 +194,7 @@ export const CreateLiveClassModal: React.FC<CreateLiveClassModalProps> = ({
             </div>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
               <label
                 htmlFor="live-title-input"
@@ -202,9 +208,30 @@ export const CreateLiveClassModal: React.FC<CreateLiveClassModalProps> = ({
                 maxLength={200}
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="e.g. Live Doubt Solving & Architecture Q&A"
+                placeholder="e.g. Class 10 Live Maths & Science"
                 className="w-full px-3.5 py-2.5 text-sm text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-600"
               />
+            </div>
+
+            <div>
+              <label
+                htmlFor="live-grade-select"
+                className="block text-sm font-medium text-slate-800 mb-1.5"
+              >
+                Class / Level
+              </label>
+              <select
+                id="live-grade-select"
+                value={gradeLevel}
+                onChange={(e) => setGradeLevel(e.target.value as GradeLevel)}
+                className="w-full px-3.5 py-2.5 text-sm text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-600"
+              >
+                {GRADE_LEVEL_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div>
@@ -407,7 +434,7 @@ export const CreateLiveClassModal: React.FC<CreateLiveClassModalProps> = ({
                 <strong className="font-semibold text-slate-800">
                   Share Screen Live
                 </strong>{' '}
-                right inside LuminaCourse, and students can watch and chat live immediately.
+                right inside Gyana Pulse, and students can watch and chat live immediately.
               </p>
             ) : streamType === 'external_stream' ? (
               <div className="space-y-1.5">
@@ -419,7 +446,7 @@ export const CreateLiveClassModal: React.FC<CreateLiveClassModalProps> = ({
                   className="w-full px-3.5 py-2.5 text-sm text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-600"
                 />
                 <p className="text-xs text-slate-500">
-                  Students watch this live stream directly inside LuminaCourse without seeing any YouTube link or branding.
+                  Students watch this live stream directly inside Gyana Pulse without seeing any YouTube link or branding.
                 </p>
               </div>
             ) : (

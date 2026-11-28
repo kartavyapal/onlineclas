@@ -28,12 +28,55 @@ export const StudyAndQuizDeck: React.FC<StudyAndQuizDeckProps> = ({
   const [generatingAi, setGeneratingAi] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
   const [aiSuccess, setAiSuccess] = useState(false);
+  const [autoModeStatus, setAutoModeStatus] = useState(false);
+  const autoAttemptedIdsRef = React.useRef<Set<string>>(new Set());
 
   useEffect(() => {
     setDraftNotes(lesson.personalNotes);
     setAiError(null);
     setAiSuccess(false);
   }, [lesson.id, lesson.personalNotes]);
+
+  const runAiNotesGeneration = React.useCallback(
+    async (targetLesson: CourseLesson, existingDraft: string, isAuto: boolean) => {
+      setAiError(null);
+      setAiSuccess(false);
+      setAutoModeStatus(isAuto);
+      setGeneratingAi(true);
+      try {
+        const aiNotes = await generateAiNotesForLesson(targetLesson);
+        const merged = existingDraft.trim()
+          ? `${existingDraft.trim()}\n\n---\n\n${aiNotes}`.slice(0, 10000)
+          : aiNotes.slice(0, 10000);
+        setDraftNotes(merged);
+        onSavePersonalNotes(merged);
+        setAiSuccess(true);
+      } catch (err) {
+        setAiError(
+          err instanceof Error
+            ? err.message
+            : 'Unable to watch video and generate AI notes right now.'
+        );
+      } finally {
+        setGeneratingAi(false);
+      }
+    },
+    [onSavePersonalNotes]
+  );
+
+  useEffect(() => {
+    const isTeacherUploadedCourseVideo =
+      Boolean(lesson.isTeacherPublished) ||
+      (lesson.courseId && lesson.courseId !== 'default-systems-track');
+    if (
+      isTeacherUploadedCourseVideo &&
+      !lesson.personalNotes.trim() &&
+      !autoAttemptedIdsRef.current.has(lesson.id)
+    ) {
+      autoAttemptedIdsRef.current.add(lesson.id);
+      void runAiNotesGeneration(lesson, '', true);
+    }
+  }, [lesson, runAiNotesGeneration]);
 
   const isDirty = draftNotes !== lesson.personalNotes;
 
@@ -50,26 +93,7 @@ export const StudyAndQuizDeck: React.FC<StudyAndQuizDeckProps> = ({
   };
 
   const handleGenerateAiNotes = async () => {
-    setAiError(null);
-    setAiSuccess(false);
-    setGeneratingAi(true);
-    try {
-      const aiNotes = await generateAiNotesForLesson(lesson);
-      const merged = draftNotes.trim()
-        ? `${draftNotes.trim()}\n\n---\n\n${aiNotes}`.slice(0, 10000)
-        : aiNotes.slice(0, 10000);
-      setDraftNotes(merged);
-      onSavePersonalNotes(merged);
-      setAiSuccess(true);
-    } catch (err) {
-      setAiError(
-        err instanceof Error
-          ? err.message
-          : 'Unable to watch video and generate AI notes right now.'
-      );
-    } finally {
-      setGeneratingAi(false);
-    }
+    await runAiNotesGeneration(lesson, draftNotes, false);
   };
 
   return (
@@ -147,7 +171,11 @@ export const StudyAndQuizDeck: React.FC<StudyAndQuizDeckProps> = ({
                 {generatingAi ? (
                   <>
                     <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                    <span>Watching Video &amp; Writing Notes...</span>
+                    <span>
+                      {autoModeStatus
+                        ? 'Auto-Watching Course Video...'
+                        : 'Watching Video & Writing Notes...'}
+                    </span>
                   </>
                 ) : (
                   <>
@@ -178,7 +206,11 @@ export const StudyAndQuizDeck: React.FC<StudyAndQuizDeckProps> = ({
               className="flex items-center gap-2 p-2.5 bg-emerald-50 border border-emerald-200 rounded-lg text-xs text-emerald-900"
             >
               <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-700" aria-hidden="true" />
-              <span>AI watched the video and saved structured study notes below.</span>
+              <span>
+                {autoModeStatus
+                  ? 'AI automatically watched this teacher-added video and wrote structured study notes below.'
+                  : 'AI watched the video and saved structured study notes below.'}
+              </span>
             </div>
           )}
 

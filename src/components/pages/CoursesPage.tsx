@@ -1,10 +1,13 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ArrowRight,
+  Award,
   BookOpen,
   BookPlus,
   Check,
   CheckCircle2,
+  ClipboardCheck,
+  Gift,
   IndianRupee,
   Link2,
   PlayCircle,
@@ -13,20 +16,35 @@ import {
   Upload,
 } from 'lucide-react';
 import {
+  ClaimedFreeCourseReward,
   CourseLesson,
   CourseRecord,
   CurrencyCode,
+  formatGradeLevelLabel,
   formatPriceLabel,
+  GRADE_LEVEL_OPTIONS,
+  GradeLevel,
   SOLE_TEACHER_NAME,
 } from '../../types/course';
 import { buildAbsoluteAppUrl, buildAppPath } from '../../utils/urlRouting';
+import { FREE_COURSE_ACHIEVEMENT_TARGET } from '../../data/achievementBadges';
 
 interface CoursesPageProps {
   courses: CourseRecord[];
   activeCourse: CourseRecord;
   activeCourseLessons: CourseLesson[];
+  selectedGrade: GradeLevel;
+  onChangeGrade: (grade: GradeLevel) => void;
+  gradeOptions?: typeof GRADE_LEVEL_OPTIONS;
+  showGradeTabs?: boolean;
   getCourseStats: (courseId: string) => { total: number; completed: number };
   isTeacher: boolean;
+  activeTeacherName?: string;
+  unlockedBadgeCount: number;
+  eligibleForFreeCourse: boolean;
+  claimedFreeCourse: ClaimedFreeCourseReward | null;
+  onClaimFreeCourse: (course: CourseRecord) => Promise<void>;
+  onOpenCompletionBadges: () => void;
   onSelectCourseAndOpenClassroom: (courseId: string) => void;
   onSelectCourse: (courseId: string) => void;
   onOpenLessonInClassroom: (lessonId: string) => void;
@@ -46,8 +64,18 @@ export const CoursesPage: React.FC<CoursesPageProps> = ({
   courses,
   activeCourse,
   activeCourseLessons,
+  selectedGrade,
+  onChangeGrade,
+  gradeOptions = GRADE_LEVEL_OPTIONS,
+  showGradeTabs = true,
   getCourseStats,
   isTeacher,
+  activeTeacherName = SOLE_TEACHER_NAME,
+  unlockedBadgeCount,
+  eligibleForFreeCourse,
+  claimedFreeCourse,
+  onClaimFreeCourse,
+  onOpenCompletionBadges,
   onSelectCourseAndOpenClassroom,
   onSelectCourse,
   onOpenLessonInClassroom,
@@ -68,6 +96,15 @@ export const CoursesPage: React.FC<CoursesPageProps> = ({
   const [draftCurrency, setDraftCurrency] = useState<CurrencyCode>('INR');
   const [savingPrice, setSavingPrice] = useState(false);
   const [copiedCourseId, setCopiedCourseId] = useState<string | null>(null);
+
+  const filteredCourses = useMemo(() => {
+    if (selectedGrade === 'all') return courses;
+    return courses.filter((c) => c.gradeLevel === selectedGrade);
+  }, [courses, selectedGrade]);
+
+  const activeCourseInFiltered = filteredCourses.some(
+    (c) => c.courseId === activeCourse?.courseId
+  );
 
   const handleCopyCourseUrl = async (courseId: string) => {
     const shareUrl = buildAbsoluteAppUrl(
@@ -108,17 +145,29 @@ export const CoursesPage: React.FC<CoursesPageProps> = ({
       <section className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b border-slate-200">
         <div className="space-y-1.5 max-w-3xl">
           <p className="text-xs font-medium text-slate-500">
-            Course Catalog · Sole Course Teacher: {SOLE_TEACHER_NAME}
+            Course Catalog · Active Course Teacher: {activeTeacherName}
           </p>
           <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
             Courses &amp; Video Curriculum
           </h1>
           <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
-            Select a course to watch lecture modules, generate AI study notes, and track completion.
+            {isTeacher
+              ? 'Manage Class 1 to Class 10 & Backup courses, publish lecture videos, and create daily assessments.'
+              : showGradeTabs
+              ? 'Explore Fresher, Intermediate & Professional backup courses, watch lectures, generate AI study notes, and take daily assessments.'
+              : `Explore ${formatGradeLevelLabel(selectedGrade)} courses and modules, watch lectures, generate AI study notes, and take daily assessments.`}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={onOpenCompletionBadges}
+            className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-slate-800 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg transition-colors cursor-pointer min-h-[40px]"
+          >
+            <ClipboardCheck className="w-4 h-4 text-sky-700" aria-hidden="true" />
+            <span>Daily &amp; Class Tests</span>
+          </button>
           <button
             type="button"
             onClick={onOpenLiveClasses}
@@ -129,33 +178,134 @@ export const CoursesPage: React.FC<CoursesPageProps> = ({
           </button>
 
           {isTeacher && (
-            <button
-              type="button"
-              onClick={onOpenCreateCourse}
-              className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer min-h-[40px]"
-            >
-              <BookPlus className="w-4 h-4" aria-hidden="true" />
-              <span>Upload Course</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={onOpenCreateCourse}
+                className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer min-h-[40px]"
+              >
+                <BookPlus className="w-4 h-4" aria-hidden="true" />
+                <span>Upload Course</span>
+              </button>
+              <button
+                type="button"
+                onClick={onOpenUploadVideo}
+                className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-sky-700 hover:bg-sky-800 rounded-lg transition-colors cursor-pointer min-h-[40px]"
+              >
+                <Upload className="w-4 h-4" aria-hidden="true" />
+                <span>Add Video Module</span>
+              </button>
+            </>
           )}
-          <button
-            type="button"
-            onClick={onOpenUploadVideo}
-            className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-sky-700 hover:bg-sky-800 rounded-lg transition-colors cursor-pointer min-h-[40px]"
-          >
-            <Upload className="w-4 h-4" aria-hidden="true" />
-            <span>{isTeacher ? 'Add Video Module' : 'Upload Video'}</span>
-          </button>
         </div>
       </section>
 
+      {/* Class / Backup Filter Bar */}
+      <section aria-label="Course Curriculum Scope" className="space-y-2">
+        <div className="flex items-center justify-between text-xs text-slate-500">
+          <span className="font-semibold text-slate-700">
+            {showGradeTabs && gradeOptions.length > 0
+              ? isTeacher
+                ? 'Select Class (Class 1–10 & Backup Levels)'
+                : 'Select Backup Level (Fresher, Intermediate, Professional)'
+              : `Curriculum: ${formatGradeLevelLabel(selectedGrade)}`}
+          </span>
+          <span className="font-mono tabular-nums">
+            Showing {filteredCourses.length} Course{filteredCourses.length === 1 ? '' : 's'}
+          </span>
+        </div>
+        {showGradeTabs && gradeOptions.length > 0 && (
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+            {gradeOptions.map((opt) => {
+              const active = selectedGrade === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => onChangeGrade(opt.value)}
+                  className={`px-3 py-1.5 text-xs font-semibold rounded-lg border whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                    active
+                      ? 'bg-sky-700 text-white border-sky-700'
+                      : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300 hover:bg-slate-50'
+                  }`}
+                >
+                  {opt.shortLabel}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* 5-Achievement Free Paid Course Banner (Students Only) */}
+      {!isTeacher && (
+        <section className="bg-white border border-slate-200 rounded-xl px-4 sm:px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start sm:items-center gap-2.5 text-xs sm:text-sm">
+            <Gift
+              className={`w-4 h-4 shrink-0 mt-0.5 sm:mt-0 ${
+                claimedFreeCourse
+                  ? 'text-emerald-700'
+                  : eligibleForFreeCourse
+                  ? 'text-amber-700'
+                  : 'text-sky-700'
+              }`}
+              aria-hidden="true"
+            />
+            <span className="text-slate-700">
+              {claimedFreeCourse ? (
+                <>
+                  <strong className="text-emerald-800">Free Course Unlocked:</strong>{' '}
+                  &ldquo;{claimedFreeCourse.courseTitle}&rdquo; claimed free with your 5+ Achievement Badges.
+                </>
+              ) : eligibleForFreeCourse ? (
+                <>
+                  <strong className="text-amber-800">
+                    {unlockedBadgeCount}/{FREE_COURSE_ACHIEVEMENT_TARGET}+ Achievements Scored!
+                  </strong>{' '}
+                  Click &ldquo;Claim Free&rdquo; on any priced course card below to get 1 paid course completely free.
+                </>
+              ) : (
+                <>
+                  <strong className="text-slate-900">
+                    {unlockedBadgeCount}/{FREE_COURSE_ACHIEVEMENT_TARGET} Achievements:
+                  </strong>{' '}
+                  Score at least 5 Achievement Badges to unlock any 1 paid course for FREE!
+                </>
+              )}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={onOpenCompletionBadges}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-sky-800 bg-sky-50 hover:bg-sky-100 border border-sky-200 rounded-lg cursor-pointer shrink-0 self-start sm:self-auto"
+          >
+            <Award className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Earn Badges</span>
+          </button>
+        </section>
+      )}
+
       {/* Courses Grid */}
-      <section
-        aria-label="Available Courses"
-        className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5"
-      >
-        {courses.map((course) => {
-          const isActive = course.courseId === activeCourse.courseId;
+      {filteredCourses.length === 0 ? (
+        <section className="bg-white border border-slate-200 rounded-xl p-8 text-center space-y-3">
+          <BookOpen className="w-8 h-8 text-slate-400 mx-auto" aria-hidden="true" />
+          <h2 className="font-display text-lg font-semibold text-slate-900">
+            No Courses Added for {formatGradeLevelLabel(selectedGrade)} Yet
+          </h2>
+          <p className="text-sm text-slate-600 max-w-md mx-auto">
+            {isTeacher
+              ? `Click "Upload Course" above to publish a course for ${formatGradeLevelLabel(selectedGrade)}.`
+              : `${activeTeacherName} has not added any extra courses for ${formatGradeLevelLabel(selectedGrade)} yet.`}
+          </p>
+        </section>
+      ) : (
+        <section
+          aria-label="Available Courses"
+          className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5"
+        >
+          {filteredCourses.map((course) => {
+            const isActive = course.courseId === activeCourse.courseId;
           const stats = getCourseStats(course.courseId);
           const pct =
             stats.total > 0
@@ -176,12 +326,22 @@ export const CoursesPage: React.FC<CoursesPageProps> = ({
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
                   <span className="font-medium text-sky-800 truncate">
-                    {course.track}
+                    {formatGradeLevelLabel(course.gradeLevel)} · {course.track}
                   </span>
                   <div className="flex items-center gap-2 shrink-0">
-                    <span className="font-mono font-bold text-slate-900 tabular-nums">
-                      {formatPriceLabel(course.price, course.currency)}
-                    </span>
+                    {!isTeacher &&
+                    claimedFreeCourse?.courseId === course.courseId ? (
+                      <span className="font-mono font-bold text-emerald-700 tabular-nums">
+                        <span className="line-through text-slate-400 mr-1.5">
+                          {formatPriceLabel(course.price, course.currency)}
+                        </span>
+                        Free (Unlocked)
+                      </span>
+                    ) : (
+                      <span className="font-mono font-bold text-slate-900 tabular-nums">
+                        {formatPriceLabel(course.price, course.currency)}
+                      </span>
+                    )}
                     <span className="text-slate-300" aria-hidden="true">
                       ·
                     </span>
@@ -297,6 +457,20 @@ export const CoursesPage: React.FC<CoursesPageProps> = ({
                         </>
                       )}
                     </button>
+
+                    {!isTeacher &&
+                      course.price > 0 &&
+                      eligibleForFreeCourse &&
+                      !claimedFreeCourse && (
+                        <button
+                          type="button"
+                          onClick={() => onClaimFreeCourse(course)}
+                          className="inline-flex items-center gap-1 px-2.5 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors cursor-pointer"
+                        >
+                          <Gift className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Claim Free</span>
+                        </button>
+                      )}
                   </div>
 
                   {isTeacher && (
@@ -347,34 +521,36 @@ export const CoursesPage: React.FC<CoursesPageProps> = ({
                 </div>
               </div>
             </div>
-          );
-        })}
-      </section>
+            );
+          })}
+        </section>
+      )}
 
       {/* Active Course Modules Directory */}
-      <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <BookOpen className="w-4 h-4 text-sky-700" aria-hidden="true" />
-            <h2 className="font-display text-base font-semibold text-slate-900">
-              Modules in {activeCourse.title}
-            </h2>
+      {activeCourse && activeCourseInFiltered && (
+        <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <BookOpen className="w-4 h-4 text-sky-700" aria-hidden="true" />
+              <h2 className="font-display text-base font-semibold text-slate-900">
+                Modules in {activeCourse.title}
+              </h2>
+            </div>
+            <div className="flex items-center gap-3 text-xs">
+              <span className="font-mono font-semibold text-slate-900 tabular-nums">
+                {formatPriceLabel(activeCourse.price, activeCourse.currency)}
+              </span>
+              <span className="text-slate-300" aria-hidden="true">
+                ·
+              </span>
+              <span className="font-mono text-slate-500 tabular-nums">
+                {activeCourseLessons.length} Module
+                {activeCourseLessons.length === 1 ? '' : 's'}
+              </span>
+            </div>
           </div>
-          <div className="flex items-center gap-3 text-xs">
-            <span className="font-mono font-semibold text-slate-900 tabular-nums">
-              {formatPriceLabel(activeCourse.price, activeCourse.currency)}
-            </span>
-            <span className="text-slate-300" aria-hidden="true">
-              ·
-            </span>
-            <span className="font-mono text-slate-500 tabular-nums">
-              {activeCourseLessons.length} Module
-              {activeCourseLessons.length === 1 ? '' : 's'}
-            </span>
-          </div>
-        </div>
 
-        {activeCourseLessons.length === 0 ? (
+          {activeCourseLessons.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500 space-y-3">
             <p>No video modules in this course yet.</p>
             {isTeacher && (
@@ -391,7 +567,7 @@ export const CoursesPage: React.FC<CoursesPageProps> = ({
         ) : (
           <div className="divide-y divide-slate-200">
             {activeCourseLessons.map((lesson) => {
-              const canDelete = isTeacher || Boolean(lesson.isCustomUpload);
+              const canDelete = isTeacher;
               return (
                 <div
                   key={lesson.id}
@@ -457,7 +633,8 @@ export const CoursesPage: React.FC<CoursesPageProps> = ({
             })}
           </div>
         )}
-      </section>
+        </section>
+      )}
     </div>
   );
 };

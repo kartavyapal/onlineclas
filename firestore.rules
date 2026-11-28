@@ -19,10 +19,21 @@ service cloud.firestore {
       return isVerifiedUser() && request.auth.uid == userId;
     }
 
-    // Single Teacher Bootstrapped Gate: Only Kartavya Pal
-    function isTeacher() {
+    // Permanent Primary Teacher: Kartavya Pal (kartavyapal251@gmail.com) + Appointed Co-Teachers
+    function isPrimaryTeacher() {
       return isVerifiedUser() &&
-        request.auth.token.email == 'kartavyapal251@gmail.com';
+        request.auth.token.email.lower() == 'kartavyapal251@gmail.com';
+    }
+
+    function hasDelegatedTeacherRole() {
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/courseSettings/teacherRole) &&
+        ('teacherEmails' in get(/databases/$(database)/documents/courseSettings/teacherRole).data) &&
+        request.auth.token.email.lower() in get(/databases/$(database)/documents/courseSettings/teacherRole).data.teacherEmails;
+    }
+
+    function isTeacher() {
+      return isPrimaryTeacher() || hasDelegatedTeacherRole();
     }
 
     function isValidId(id) {
@@ -37,6 +48,29 @@ service cloud.firestore {
         email.size() >= 3 &&
         email.size() <= 254 &&
         email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$');
+    }
+
+    function isValidGradeLevel(grade) {
+      return grade is string && grade in [
+        'all',
+        'fresher',
+        'intermediate',
+        'professional',
+        'class-1',
+        'class-2',
+        'class-3',
+        'class-4',
+        'class-5',
+        'class-6',
+        'class-7',
+        'class-8',
+        'class-9',
+        'class-10'
+      ];
+    }
+
+    function isValidLearningGoal(goal) {
+      return goal is string && goal in ['studying_in_class', 'backup'];
     }
 
     function incoming() {
@@ -66,6 +100,8 @@ service cloud.firestore {
           'role',
           'currentProfession',
           'previousProfession',
+          'gradeLevel',
+          'learningGoal',
           'photoUrl',
           'createdAt',
           'updatedAt'
@@ -86,6 +122,8 @@ service cloud.firestore {
         data.previousProfession is string &&
         data.previousProfession.size() >= 1 &&
         data.previousProfession.size() <= 100 &&
+        (!('gradeLevel' in data) || isValidGradeLevel(data.gradeLevel)) &&
+        (!('learningGoal' in data) || isValidLearningGoal(data.learningGoal)) &&
         (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 1000)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -146,6 +184,8 @@ service cloud.firestore {
           'role',
           'currentProfession',
           'previousProfession',
+          'gradeLevel',
+          'learningGoal',
           'completedModules',
           'totalModules',
           'createdAt',
@@ -166,6 +206,8 @@ service cloud.firestore {
         data.previousProfession is string &&
         data.previousProfession.size() >= 1 &&
         data.previousProfession.size() <= 100 &&
+        (!('gradeLevel' in data) || isValidGradeLevel(data.gradeLevel)) &&
+        (!('learningGoal' in data) || isValidLearningGoal(data.learningGoal)) &&
         data.completedModules is int &&
         data.completedModules >= 0 &&
         data.completedModules <= 100 &&
@@ -256,33 +298,18 @@ service cloud.firestore {
           (('createdAt' in existing()) && incoming().createdAt == existing().createdAt)
         ) &&
         incoming().updatedAt == request.time &&
-        (
-          (
-            ('role' in existing()) &&
-            incoming().role == existing().role &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'displayName',
-              'email',
-              'currentProfession',
-              'previousProfession',
-              'photoUrl',
-              'updatedAt'
-            ])
-          ) ||
-          (
-            (!('role' in existing()) || isTeacher()) &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'displayName',
-              'email',
-              'role',
-              'currentProfession',
-              'previousProfession',
-              'photoUrl',
-              'createdAt',
-              'updatedAt'
-            ])
-          )
-        );
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'email',
+          'role',
+          'currentProfession',
+          'previousProfession',
+          'gradeLevel',
+          'learningGoal',
+          'photoUrl',
+          'createdAt',
+          'updatedAt'
+        ]);
       allow delete: if false;
     }
 
@@ -326,33 +353,23 @@ service cloud.firestore {
         isOwner(userId) &&
         isValidDirectoryEntry(incoming(), userId) &&
         incoming().uid == existing().uid &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().updatedAt == request.time &&
         (
-          (
-            incoming().role == existing().role &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'displayName',
-              'currentProfession',
-              'previousProfession',
-              'completedModules',
-              'totalModules',
-              'updatedAt'
-            ])
-          ) ||
-          (
-            isTeacher() &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'displayName',
-              'role',
-              'currentProfession',
-              'previousProfession',
-              'completedModules',
-              'totalModules',
-              'updatedAt'
-            ])
-          )
-        );
+          (!('createdAt' in existing()) && incoming().createdAt == request.time) ||
+          (('createdAt' in existing()) && incoming().createdAt == existing().createdAt)
+        ) &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'role',
+          'currentProfession',
+          'previousProfession',
+          'gradeLevel',
+          'learningGoal',
+          'completedModules',
+          'totalModules',
+          'createdAt',
+          'updatedAt'
+        ]);
       allow delete: if false;
     }
 
@@ -404,6 +421,7 @@ service cloud.firestore {
           'courseId',
           'title',
           'track',
+          'gradeLevel',
           'description',
           'price',
           'currency',
@@ -421,13 +439,13 @@ service cloud.firestore {
         data.track is string &&
         data.track.size() >= 1 &&
         data.track.size() <= 100 &&
+        (!('gradeLevel' in data) || isValidGradeLevel(data.gradeLevel)) &&
         (!('description' in data) || (data.description is string && data.description.size() <= 1000)) &&
         (!('price' in data) || (data.price is number && data.price >= 0 && data.price <= 1000000)) &&
         (!('currency' in data) || (data.currency is string && data.currency in ['INR', 'USD', 'EUR'])) &&
         data.isPublished is bool &&
         data.createdBy is string &&
         isValidId(data.createdBy) &&
-        data.createdBy == request.auth.uid &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -485,7 +503,6 @@ service cloud.firestore {
         data.isPublished is bool &&
         data.createdBy is string &&
         isValidId(data.createdBy) &&
-        data.createdBy == request.auth.uid &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -511,6 +528,7 @@ service cloud.firestore {
           'courseId',
           'title',
           'description',
+          'gradeLevel',
           'scheduledAt',
           'durationMinutes',
           'status',
@@ -532,6 +550,7 @@ service cloud.firestore {
         data.title.size() >= 1 &&
         data.title.size() <= 200 &&
         (!('description' in data) || (data.description is string && data.description.size() <= 1000)) &&
+        (!('gradeLevel' in data) || isValidGradeLevel(data.gradeLevel)) &&
         data.scheduledAt is string &&
         data.scheduledAt.size() >= 1 &&
         data.scheduledAt.size() <= 80 &&
@@ -552,7 +571,61 @@ service cloud.firestore {
         data.isPublished is bool &&
         data.createdBy is string &&
         isValidId(data.createdBy) &&
-        data.createdBy == request.auth.uid &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: ClassAssessment (Class 1-10 & Fresher Daily / Subject Tests)
+    function isValidClassAssessment(data, assessmentId) {
+      return data.keys().hasAll([
+          'assessmentId',
+          'title',
+          'gradeLevel',
+          'frequency',
+          'passingScorePct',
+          'questions',
+          'isPublished',
+          'createdBy',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'assessmentId',
+          'title',
+          'description',
+          'gradeLevel',
+          'frequency',
+          'scheduledDate',
+          'courseId',
+          'passingScorePct',
+          'questions',
+          'isPublished',
+          'createdBy',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.assessmentId is string &&
+        isValidId(data.assessmentId) &&
+        data.assessmentId == assessmentId &&
+        data.title is string &&
+        data.title.size() >= 1 &&
+        data.title.size() <= 200 &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 1000)) &&
+        isValidGradeLevel(data.gradeLevel) &&
+        data.frequency is string &&
+        data.frequency in ['daily', 'class'] &&
+        (!('scheduledDate' in data) || (data.scheduledDate is string && data.scheduledDate.size() <= 30)) &&
+        (!('courseId' in data) || (data.courseId is string && isValidId(data.courseId))) &&
+        data.passingScorePct is int &&
+        data.passingScorePct >= 1 &&
+        data.passingScorePct <= 100 &&
+        data.questions is list &&
+        data.questions.size() >= 1 &&
+        data.questions.size() <= 20 &&
+        data.questions[0] is map &&
+        data.isPublished is bool &&
+        data.createdBy is string &&
+        isValidId(data.createdBy) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -570,13 +643,49 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
-    // Published Courses (Managed strictly by Kartavya Pal)
+    // Validation Blueprint: TeacherRoleConfig
+    function isValidTeacherRoleConfig(data) {
+      return data.keys().hasAll([
+          'teacherEmail',
+          'teacherName',
+          'previousTeacherEmail',
+          'teacherEmails',
+          'updatedBy',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'teacherEmail',
+          'teacherName',
+          'previousTeacherEmail',
+          'teacherEmails',
+          'updatedBy',
+          'updatedAt'
+        ]) &&
+        isValidEmail(data.teacherEmail) &&
+        data.teacherEmail == 'kartavyapal251@gmail.com' &&
+        data.teacherName is string &&
+        data.teacherName.size() >= 1 &&
+        data.teacherName.size() <= 120 &&
+        isValidEmail(data.previousTeacherEmail) &&
+        data.teacherEmails is list &&
+        data.teacherEmails.size() >= 1 &&
+        data.teacherEmails.size() <= 25 &&
+        data.teacherEmails[0] is string &&
+        'kartavyapal251@gmail.com' in data.teacherEmails &&
+        data.updatedBy is string &&
+        isValidId(data.updatedBy) &&
+        data.updatedBy == request.auth.uid &&
+        data.updatedAt is timestamp;
+    }
+
+    // Published Courses (Managed strictly by Active Teacher; readable publicly when published)
     match /courses/{courseId} {
-      allow get: if isValidId(courseId) && isVerifiedUser();
-      allow list: if isVerifiedUser() && resource.data.isPublished == true;
+      allow get: if isValidId(courseId) && (resource == null || resource.data.isPublished == true || isTeacher());
+      allow list: if resource.data.isPublished == true || isTeacher();
       allow create: if isValidId(courseId) &&
         isTeacher() &&
         isValidCourse(incoming(), courseId) &&
+        incoming().createdBy == request.auth.uid &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
       allow update: if isValidId(courseId) &&
@@ -589,6 +698,7 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly([
           'title',
           'track',
+          'gradeLevel',
           'description',
           'price',
           'currency',
@@ -598,13 +708,14 @@ service cloud.firestore {
       allow delete: if isValidId(courseId) && isTeacher();
     }
 
-    // Shared Course Video Modules (Managed strictly by Kartavya Pal)
+    // Shared Course Video Modules (Managed strictly by Active Teacher; readable by signed-in learners when published)
     match /courseModules/{moduleId} {
-      allow get: if isValidId(moduleId) && isVerifiedUser();
-      allow list: if isVerifiedUser() && resource.data.isPublished == true;
+      allow get: if isValidId(moduleId) && isVerifiedUser() && (resource == null || resource.data.isPublished == true || isTeacher());
+      allow list: if isVerifiedUser() && (resource.data.isPublished == true || isTeacher());
       allow create: if isValidId(moduleId) &&
         isTeacher() &&
         isValidCourseModule(incoming(), moduleId) &&
+        incoming().createdBy == request.auth.uid &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
       allow update: if isValidId(moduleId) &&
@@ -630,13 +741,14 @@ service cloud.firestore {
       allow delete: if isValidId(moduleId) && isTeacher();
     }
 
-    // Live Online Classes (Managed strictly by Kartavya Pal)
+    // Live Online Classes (Managed strictly by Active Teacher; readable publicly when published)
     match /liveClasses/{classId} {
-      allow get: if isValidId(classId) && isVerifiedUser();
-      allow list: if isVerifiedUser() && resource.data.isPublished == true;
+      allow get: if isValidId(classId) && (resource == null || resource.data.isPublished == true || isTeacher());
+      allow list: if resource.data.isPublished == true || isTeacher();
       allow create: if isValidId(classId) &&
         isTeacher() &&
         isValidLiveClass(incoming(), classId) &&
+        incoming().createdBy == request.auth.uid &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
       allow update: if isValidId(classId) &&
@@ -650,6 +762,7 @@ service cloud.firestore {
           'courseId',
           'title',
           'description',
+          'gradeLevel',
           'scheduledAt',
           'durationMinutes',
           'status',
@@ -664,14 +777,52 @@ service cloud.firestore {
       allow delete: if isValidId(classId) && isTeacher();
     }
 
-    // Curriculum Settings (Managed strictly by Kartavya Pal)
+    // Class 1-10 & Fresher Daily / Subject Assessments (Teacher-managed; signed-in learners read)
+    match /assessments/{assessmentId} {
+      allow get: if isValidId(assessmentId) && isVerifiedUser() && (resource == null || resource.data.isPublished == true || isTeacher());
+      allow list: if isVerifiedUser() && (resource.data.isPublished == true || isTeacher());
+      allow create: if isValidId(assessmentId) &&
+        isTeacher() &&
+        isValidClassAssessment(incoming(), assessmentId) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(assessmentId) &&
+        isTeacher() &&
+        isValidClassAssessment(incoming(), assessmentId) &&
+        incoming().assessmentId == existing().assessmentId &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'title',
+          'description',
+          'gradeLevel',
+          'frequency',
+          'scheduledDate',
+          'courseId',
+          'passingScorePct',
+          'questions',
+          'isPublished',
+          'updatedAt'
+        ]);
+      allow delete: if isValidId(assessmentId) && isTeacher();
+    }
+
+    // Curriculum & Teacher Role Settings (Managed strictly by Active Teacher)
     match /courseSettings/{settingId} {
-      allow get: if isVerifiedUser() && settingId == 'hiddenBuiltIns';
+      allow get: if settingId == 'hiddenBuiltIns' || (isVerifiedUser() && settingId == 'teacherRole');
       allow list: if false;
       allow create, update: if isTeacher() &&
-        settingId == 'hiddenBuiltIns' &&
-        isValidCourseSettings(incoming()) &&
-        incoming().updatedAt == request.time;
+        incoming().updatedAt == request.time &&
+        (
+          (settingId == 'hiddenBuiltIns' && isValidCourseSettings(incoming())) ||
+          (
+            settingId == 'teacherRole' &&
+            isValidTeacherRoleConfig(incoming()) &&
+            request.auth.token.email.lower() in incoming().teacherEmails
+          )
+        );
       allow delete: if false;
     }
   }

@@ -3,6 +3,8 @@ import { User } from 'firebase/auth';
 import {
   Camera,
   CameraOff,
+  MessageSquare,
+  MessageSquareOff,
   Mic,
   MicOff,
   MonitorUp,
@@ -13,6 +15,8 @@ import {
   Video,
   Volume2,
 } from 'lucide-react';
+import { LiveClassStreamType } from '../types/course';
+import { StreamVideoPlayer } from './StreamVideoPlayer';
 
 interface LiveChatMessage {
   id: string;
@@ -25,7 +29,11 @@ interface LiveChatMessage {
 interface LiveBroadcastRoomProps {
   classId: string;
   classTitle: string;
+  streamType: LiveClassStreamType;
+  mediaKey?: string;
+  streamUrl?: string;
   isTeacher: boolean;
+  activeTeacherName?: string;
   currentUser: User | null;
   viewerName: string;
   onBroadcastStateChange?: (isLive: boolean) => void;
@@ -43,17 +51,32 @@ function getWebSocketUrl(): string {
   return `${protocol}//${window.location.host}/ws/live`;
 }
 
+function isDirectVideoFileUrl(url: string): boolean {
+  const clean = url.split('?')[0].toLowerCase();
+  return (
+    clean.endsWith('.mp4') ||
+    clean.endsWith('.webm') ||
+    clean.endsWith('.mov') ||
+    clean.endsWith('.m3u8')
+  );
+}
+
 export const LiveBroadcastRoom: React.FC<LiveBroadcastRoomProps> = ({
   classId,
   classTitle,
+  streamType,
+  mediaKey,
+  streamUrl,
   isTeacher,
+  activeTeacherName = 'Course Teacher',
   currentUser,
   viewerName,
   onBroadcastStateChange,
 }) => {
   const [wsConnected, setWsConnected] = useState(false);
   const [isHostLive, setIsHostLive] = useState(false);
-  const [hostName, setHostName] = useState('Kartavya Pal');
+  const [chatEnabled, setChatEnabled] = useState(true);
+  const [hostName, setHostName] = useState(activeTeacherName);
   const [viewerCount, setViewerCount] = useState(0);
   const [chatMessages, setChatMessages] = useState<LiveChatMessage[]>([]);
   const [chatInput, setChatInput] = useState('');
@@ -73,9 +96,11 @@ export const LiveBroadcastRoom: React.FC<LiveBroadcastRoomProps> = ({
   const hostPeersRef = useRef<Map<string, RTCPeerConnection>>(new Map());
   const studentPeerRef = useRef<RTCPeerConnection | null>(null);
   const isBroadcastingRef = useRef(false);
+  const micEnabledRef = useRef(true);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
 
   isBroadcastingRef.current = isBroadcasting;
+  micEnabledRef.current = micEnabled;
 
   const sendWs = useCallback((payload: unknown) => {
     const ws = wsRef.current;
@@ -159,7 +184,7 @@ export const LiveBroadcastRoom: React.FC<LiveBroadcastRoomProps> = ({
     [sendWs]
   );
 
-  // WebSocket Room Connection
+  // WebSocket Room Connection (active for ALL live class types so chat always works)
   useEffect(() => {
     let closedByEffect = false;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -170,15 +195,21 @@ export const LiveBroadcastRoom: React.FC<LiveBroadcastRoomProps> = ({
       const ws = new WebSocket(getWebSocketUrl());
       wsRef.current = ws;
 
-      ws.onopen = () => {
+      ws.onopen = async () => {
         attempt = 0;
         setWsConnected(true);
         setRoomError(null);
+        let idToken = '';
+        if (isTeacher && currentUser) {
+          idToken = await currentUser.getIdToken().catch(() => '');
+        }
+        if (ws.readyState !== WebSocket.OPEN) return;
         ws.send(
           JSON.stringify({
             type: 'room:join',
             roomId: classId,
             name: viewerName || 'Learner',
+            ...(idToken ? { idToken } : {}),
           })
         );
       };
@@ -200,11 +231,19 @@ export const LiveBroadcastRoom: React.FC<LiveBroadcastRoomProps> = ({
 
         if (type === 'room:state') {
           setIsHostLive(Boolean(msg.isHostLive));
+          if (typeof msg.chatEnabled === 'boolean') {
+            setChatEnabled(msg.chatEnabled);
+          }
           setHostName(String(msg.hostName || 'Kartavya Pal'));
           setViewerCount(Number(msg.viewerCount || 0));
           if (Array.isArray(msg.chatHistory)) {
             setChatMessages(msg.chatHistory as LiveChatMessage[]);
           }
+          return;
+        }
+
+        if (type === 'chat:status') {
+          setChatEnabled(Boolean(msg.chatEnabled));
           return;
         }
 
@@ -378,6 +417,8 @@ export const LiveBroadcastRoom: React.FC<LiveBroadcastRoomProps> = ({
     };
   }, [
     classId,
+    isTeacher,
+    currentUser,
     viewerName,
     closeAllPeers,
     createOfferForStudent,
@@ -409,26 +450,27 @@ export const LiveBroadcastRoom: React.FC<LiveBroadcastRoomProps> = ({
             video: false,
           });
           for (const audioTrack of micStream.getAudioTracks()) {
+            audioTrack.enabled = micEnabledRef.current;
             screenStream.addTrack(audioTrack);
           }
         } catch {
           // Proceed with screen stream even if microphone is unavailable
         }
         stream = screenStream;
-        setIsScreenSharing(true);
       } else {
         stream = await navigator.mediaDevices.getUserMedia({
           video: { width: { ideal: 1280 }, height: { ideal: 720 } },
           audio: true,
         });
-        setIsScreenSharing(false);
+        for (const audioTrack of stream.getAudioTracks()) {
+          audioTrack.enabled = micEnabledRef.current;
+        }
       }
 
       stopLocalMedia();
       localStreamRef.current = stream;
       setIsBroadcasting(true);
       setIsScreenSharing(mode === 'screen');
-      setMicEnabled(stream.getAudioTracks().some((t) => t.enabled));
       setCamEnabled(stream.getVideoTracks().some((t) => t.enabled));
 
       if (localVideoRef.current) {
@@ -436,7 +478,6 @@ export const LiveBroadcastRoom: React.FC<LiveBroadcastRoomProps> = ({
         localVideoRef.current.play().catch(() => {});
       }
 
-      // Stop broadcast cleanly if user stops screen share via browser bar
       const primaryVideoTrack = stream.getVideoTracks()[0];
       if (primaryVideoTrack) {
         primaryVideoTrack.onended = () => {
@@ -469,13 +510,14 @@ export const LiveBroadcastRoom: React.FC<LiveBroadcastRoomProps> = ({
   };
 
   const toggleMic = () => {
-    const stream = localStreamRef.current;
-    if (!stream) return;
     const next = !micEnabled;
-    for (const track of stream.getAudioTracks()) {
-      track.enabled = next;
-    }
     setMicEnabled(next);
+    const stream = localStreamRef.current;
+    if (stream) {
+      for (const track of stream.getAudioTracks()) {
+        track.enabled = next;
+      }
+    }
   };
 
   const toggleCamera = () => {
@@ -488,10 +530,22 @@ export const LiveBroadcastRoom: React.FC<LiveBroadcastRoomProps> = ({
     setCamEnabled(next);
   };
 
+  const handleToggleChatEnabled = async () => {
+    if (!isTeacher || !currentUser) return;
+    setRoomError(null);
+    const idToken = await currentUser.getIdToken().catch(() => '');
+    sendWs({
+      type: 'chat:toggle',
+      enabled: !chatEnabled,
+      idToken,
+    });
+  };
+
   const handleSendChat = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = chatInput.trim();
     if (!trimmed) return;
+    if (!chatEnabled && !isTeacher) return;
     sendWs({ type: 'chat:send', text: trimmed });
     setChatInput('');
   };
@@ -501,7 +555,36 @@ export const LiveBroadcastRoom: React.FC<LiveBroadcastRoomProps> = ({
       {/* Live Video Stage */}
       <div className="lg:col-span-8 flex flex-col">
         <div className="aspect-video w-full relative bg-slate-950 flex items-center justify-center overflow-hidden">
-          {isTeacher ? (
+          {streamType === 'external_stream' && mediaKey ? (
+            <StreamVideoPlayer
+              key={classId}
+              mediaKey={mediaKey}
+              title={classTitle}
+              onProgressPercent={() => {}}
+            />
+          ) : streamType === 'live_url' && streamUrl ? (
+            isDirectVideoFileUrl(streamUrl) ? (
+              <video
+                key={classId}
+                src={streamUrl}
+                controls
+                autoPlay
+                playsInline
+                className="w-full h-full object-contain"
+              >
+                Your browser does not support live video playback.
+              </video>
+            ) : (
+              <iframe
+                key={classId}
+                src={streamUrl}
+                title={classTitle}
+                allow="camera; microphone; fullscreen; autoplay; encrypted-media; picture-in-picture"
+                allowFullScreen
+                className="w-full h-full border-0"
+              />
+            )
+          ) : isTeacher ? (
             isBroadcasting ? (
               <video
                 ref={localVideoRef}
@@ -520,7 +603,7 @@ export const LiveBroadcastRoom: React.FC<LiveBroadcastRoomProps> = ({
                     Live Class Studio Ready
                   </h3>
                   <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                    Start your live online class right here using your camera, microphone, or screen share. Connected students will watch live automatically.
+                    Go live directly with your camera, microphone, or screen share. Connected students watch live and can chat with you here.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center justify-center gap-2.5">
@@ -579,7 +662,7 @@ export const LiveBroadcastRoom: React.FC<LiveBroadcastRoomProps> = ({
                 Waiting for {hostName} to Start Live Class
               </h3>
               <p className="text-xs sm:text-sm text-slate-400">
-                Stay on this page for &ldquo;{classTitle}&rdquo;. As soon as the teacher starts broadcasting, the live video and audio will appear here automatically.
+                Stay on this page for &ldquo;{classTitle}&rdquo;. You can chat with the teacher on the right while waiting.
               </p>
             </div>
           )}
@@ -595,17 +678,17 @@ export const LiveBroadcastRoom: React.FC<LiveBroadcastRoomProps> = ({
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium text-slate-100 bg-slate-900/80 border border-slate-700/70 rounded-md tabular-nums">
               <Users className="w-3.5 h-3.5" aria-hidden="true" />
               <span>
-                {viewerCount} {viewerCount === 1 ? 'Student' : 'Students'}
+                {viewerCount} {viewerCount === 1 ? 'Viewer' : 'Viewers'}
               </span>
             </span>
           </div>
         </div>
 
-        {/* Teacher Live Studio Controls Bar */}
+        {/* Teacher Controls Bar (Mic Mute, Screen Share, Enable Chat) */}
         {isTeacher && (
           <div className="px-4 py-3 bg-slate-900 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
-              {!isBroadcasting ? (
+              {streamType === 'live_broadcast' && !isBroadcasting && (
                 <>
                   <button
                     type="button"
@@ -624,25 +707,29 @@ export const LiveBroadcastRoom: React.FC<LiveBroadcastRoomProps> = ({
                     <span>Share Screen</span>
                   </button>
                 </>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    onClick={toggleMic}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg cursor-pointer ${
-                      micEnabled
-                        ? 'bg-slate-800 text-white hover:bg-slate-700'
-                        : 'bg-amber-600 text-white hover:bg-amber-700'
-                    }`}
-                  >
-                    {micEnabled ? (
-                      <Mic className="w-3.5 h-3.5" aria-hidden="true" />
-                    ) : (
-                      <MicOff className="w-3.5 h-3.5" aria-hidden="true" />
-                    )}
-                    <span>{micEnabled ? 'Mic On' : 'Mic Muted'}</span>
-                  </button>
+              )}
 
+              {streamType === 'live_broadcast' && (
+                <button
+                  type="button"
+                  onClick={toggleMic}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg cursor-pointer ${
+                    micEnabled
+                      ? 'bg-slate-800 text-white hover:bg-slate-700'
+                      : 'bg-amber-600 text-white hover:bg-amber-700'
+                  }`}
+                >
+                  {micEnabled ? (
+                    <Mic className="w-3.5 h-3.5" aria-hidden="true" />
+                  ) : (
+                    <MicOff className="w-3.5 h-3.5" aria-hidden="true" />
+                  )}
+                  <span>{micEnabled ? 'Mic On (Click to Mute)' : 'Mic Muted'}</span>
+                </button>
+              )}
+
+              {streamType === 'live_broadcast' && isBroadcasting && (
+                <>
                   {!isScreenSharing && (
                     <button
                       type="button"
@@ -671,7 +758,7 @@ export const LiveBroadcastRoom: React.FC<LiveBroadcastRoomProps> = ({
                   >
                     <MonitorUp className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>
-                      {isScreenSharing ? 'Switch to Camera' : 'Switch to Screen'}
+                      {isScreenSharing ? 'Switch to Camera' : 'Share Screen'}
                     </span>
                   </button>
 
@@ -685,6 +772,23 @@ export const LiveBroadcastRoom: React.FC<LiveBroadcastRoomProps> = ({
                   </button>
                 </>
               )}
+
+              <button
+                type="button"
+                onClick={handleToggleChatEnabled}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg cursor-pointer ${
+                  chatEnabled
+                    ? 'bg-emerald-700 text-white hover:bg-emerald-800'
+                    : 'bg-slate-700 text-slate-200 hover:bg-slate-600'
+                }`}
+              >
+                {chatEnabled ? (
+                  <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
+                ) : (
+                  <MessageSquareOff className="w-3.5 h-3.5" aria-hidden="true" />
+                )}
+                <span>{chatEnabled ? 'Chat Enabled' : 'Enable Chat'}</span>
+              </button>
             </div>
 
             {roomError && (
@@ -700,28 +804,53 @@ export const LiveBroadcastRoom: React.FC<LiveBroadcastRoomProps> = ({
         )}
       </div>
 
-      {/* Live Class Q&A Chat */}
+      {/* Live Chat Box (Students <-> Teacher) */}
       <aside
-        aria-label="Live Class Chat"
-        className="lg:col-span-4 bg-white border-t lg:border-t-0 lg:border-l border-slate-200 flex flex-col h-[340px] lg:h-auto lg:max-h-[540px]"
+        aria-label="Live Class Chat with Teacher"
+        className="lg:col-span-4 bg-white border-t lg:border-t-0 lg:border-l border-slate-200 flex flex-col h-[380px] lg:h-auto lg:max-h-[540px]"
       >
         <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold text-slate-900">
-            Live Class Q&amp;A
-          </h3>
-          <span
-            className={`text-[11px] font-medium ${
-              wsConnected ? 'text-emerald-700' : 'text-slate-500'
-            }`}
-          >
-            {wsConnected ? 'Connected' : 'Reconnecting...'}
-          </span>
+          <div>
+            <h3 className="text-sm font-semibold text-slate-900">
+              Live Chat with Teacher
+            </h3>
+            <p className="text-[11px] text-slate-500">
+              {chatEnabled
+                ? 'Students & teacher can chat live'
+                : 'Student chat paused by teacher'}
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {isTeacher && (
+              <button
+                type="button"
+                onClick={handleToggleChatEnabled}
+                className={`px-2.5 py-1 text-[11px] font-semibold rounded cursor-pointer ${
+                  chatEnabled
+                    ? 'bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100'
+                    : 'bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100'
+                }`}
+              >
+                {chatEnabled ? 'Pause Chat' : 'Enable Chat'}
+              </button>
+            )}
+            <span
+              className={`text-[11px] font-medium ${
+                wsConnected ? 'text-emerald-700' : 'text-slate-500'
+              }`}
+            >
+              {wsConnected ? 'Live' : 'Connecting...'}
+            </span>
+          </div>
         </div>
 
         <div className="flex-1 overflow-y-auto p-3.5 space-y-2.5 bg-slate-50/70">
           {chatMessages.length === 0 ? (
             <p className="text-xs text-slate-500 text-center py-8">
-              Ask questions or share comments during the live class.
+              {chatEnabled
+                ? `Send a message to chat with ${hostName} during this online class.`
+                : 'Chat is currently paused by the teacher.'}
             </p>
           ) : (
             chatMessages.map((msg) => (
@@ -765,14 +894,21 @@ export const LiveBroadcastRoom: React.FC<LiveBroadcastRoomProps> = ({
           <input
             type="text"
             maxLength={500}
+            disabled={!chatEnabled && !isTeacher}
             value={chatInput}
             onChange={(e) => setChatInput(e.target.value)}
-            placeholder="Write a message or question..."
-            className="flex-1 px-3 py-2 text-xs text-slate-900 bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-600"
+            placeholder={
+              !chatEnabled && !isTeacher
+                ? 'Teacher paused student chat...'
+                : isTeacher
+                ? 'Reply to students...'
+                : 'Chat with teacher...'
+            }
+            className="flex-1 px-3 py-2 text-xs text-slate-900 bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-600 disabled:bg-slate-100 disabled:text-slate-400"
           />
           <button
             type="submit"
-            disabled={!wsConnected || !chatInput.trim()}
+            disabled={!wsConnected || !chatInput.trim() || (!chatEnabled && !isTeacher)}
             className="inline-flex items-center justify-center p-2 text-white bg-sky-700 hover:bg-sky-800 disabled:bg-slate-300 rounded-lg cursor-pointer"
             aria-label="Send message"
           >

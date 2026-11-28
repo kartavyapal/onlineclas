@@ -1,6 +1,7 @@
 import React from 'react';
 import { ArrowLeft, Award, BookPlus, Upload } from 'lucide-react';
 import {
+  ClaimedFreeCourseReward,
   CourseLesson,
   CourseRecord,
   formatPriceLabel,
@@ -24,6 +25,8 @@ interface ClassroomPageProps {
   onToggleComplete: () => void;
   onSavePersonalNotes: (notesText: string) => void;
   isTeacher: boolean;
+  activeTeacherName?: string;
+  claimedFreeCourse?: ClaimedFreeCourseReward | null;
   onRemoveLesson: (lesson: CourseLesson) => Promise<void>;
   onBackToCourses: () => void;
   onOpenCompletion: () => void;
@@ -46,6 +49,8 @@ export const ClassroomPage: React.FC<ClassroomPageProps> = ({
   onToggleComplete,
   onSavePersonalNotes,
   isTeacher,
+  activeTeacherName = SOLE_TEACHER_NAME,
+  claimedFreeCourse = null,
   onRemoveLesson,
   onBackToCourses,
   onOpenCompletion,
@@ -57,6 +62,8 @@ export const ClassroomPage: React.FC<ClassroomPageProps> = ({
     lessons.length > 0
       ? Math.round((completedCount / lessons.length) * 100)
       : 0;
+  const isClaimedFree =
+    !isTeacher && claimedFreeCourse?.courseId === activeCourse.courseId;
 
   return (
     <div className="space-y-7">
@@ -76,10 +83,12 @@ export const ClassroomPage: React.FC<ClassroomPageProps> = ({
             <span>{activeCourse.track}</span>
             <span aria-hidden="true">·</span>
             <span className="font-mono font-semibold text-slate-800">
-              {formatPriceLabel(activeCourse.price, activeCourse.currency)}
+              {isClaimedFree
+                ? 'Free (5+ Achievement Reward)'
+                : formatPriceLabel(activeCourse.price, activeCourse.currency)}
             </span>
             <span aria-hidden="true">·</span>
-            <span>Sole Course Teacher: {SOLE_TEACHER_NAME}</span>
+            <span>Course Teacher: {activeTeacherName}</span>
             <span aria-hidden="true">·</span>
             <span className="tabular-nums">
               {lessons.length} Video Module{lessons.length === 1 ? '' : 's'}
@@ -130,23 +139,25 @@ export const ClassroomPage: React.FC<ClassroomPageProps> = ({
 
           <div className="flex flex-wrap items-center gap-2">
             {isTeacher && (
-              <button
-                type="button"
-                onClick={onOpenCreateCourse}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg cursor-pointer"
-              >
-                <BookPlus className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Upload Course</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={onOpenCreateCourse}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg cursor-pointer"
+                >
+                  <BookPlus className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Upload Course</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onOpenUploadVideo}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg cursor-pointer"
+                >
+                  <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Add Video</span>
+                </button>
+              </>
             )}
-            <button
-              type="button"
-              onClick={onOpenUploadVideo}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg cursor-pointer"
-            >
-              <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>{isTeacher ? 'Add Video' : 'Upload Video'}</span>
-            </button>
             <button
               type="button"
               onClick={onOpenCompletion}

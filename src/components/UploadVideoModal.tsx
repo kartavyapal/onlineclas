@@ -49,7 +49,7 @@ export const UploadVideoModal: React.FC<UploadVideoModalProps> = ({
     setError(null);
   }, [isOpen, isTeacher]);
 
-  if (!isOpen) return null;
+  if (!isOpen || !isTeacher) return null;
 
   const handleFilePick = (file: File | undefined) => {
     setError(null);
@@ -81,36 +81,31 @@ export const UploadVideoModal: React.FC<UploadVideoModalProps> = ({
     const subtitle =
       customSubtitle.trim() || `Uploaded lecture video (${selectedFile.name})`;
 
-    if (isTeacher) {
-      setPublishing(true);
-      try {
-        await onPublishUploadedVideoLesson({
-          title,
-          subtitle,
-          file: selectedFile,
-        });
-        setSelectedFile(null);
-        setCustomTitle('');
-        setCustomSubtitle('');
-        onClose();
-      } catch (err) {
-        setError(
-          err instanceof Error
-            ? err.message
-            : 'Unable to upload and publish video.'
-        );
-      } finally {
-        setPublishing(false);
-      }
+    if (!isTeacher) {
+      setError('Only the active course teacher can upload lecture videos.');
       return;
     }
 
-    onUploadLesson(selectedFile, title);
-    setSelectedFile(null);
-    setCustomTitle('');
-    setCustomSubtitle('');
-    setError(null);
-    onClose();
+    setPublishing(true);
+    try {
+      await onPublishUploadedVideoLesson({
+        title,
+        subtitle,
+        file: selectedFile,
+      });
+      setSelectedFile(null);
+      setCustomTitle('');
+      setCustomSubtitle('');
+      onClose();
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to upload and publish video.'
+      );
+    } finally {
+      setPublishing(false);
+    }
   };
 
   const handleSubmitYouTube = async (e: React.FormEvent) => {

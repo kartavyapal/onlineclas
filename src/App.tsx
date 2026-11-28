@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  getRedirectResult,
   onAuthStateChanged,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   User,
 } from 'firebase/auth';
@@ -14,53 +16,90 @@ import {
 } from 'lucide-react';
 import { auth, authPersistenceReady, googleProvider } from './firebase';
 import {
+  addCoTeacher,
   addEmailAccount,
   clearUserLessonProgress,
+  createClassAssessment,
   createLiveClass,
   createPublishedCourse,
+  deleteClassAssessment,
   deleteEmailAccount,
   deleteLiveClass,
   deletePublishedCourse,
   deletePublishedCourseModule,
   hasPendingLessonWrite,
   publishCourseModule,
+  removeCoTeacher,
   resetSyncSessionState,
+  resolveUserRole,
+  saveAssessmentResult,
+  saveFreeCourseRewardClaim,
   saveLessonProgress,
   setActiveEmailAccount,
   setBuiltInModuleHidden,
   StoredLessonRecord,
+  subscribeToAssessmentResults,
   subscribeToEmailAccounts,
+  subscribeToFreeCourseReward,
   subscribeToHiddenBuiltIns,
   subscribeToLessonProgress,
   subscribeToLiveClasses,
+  subscribeToPublishedAssessments,
   subscribeToPublishedCourseModules,
   subscribeToPublishedCourses,
   subscribeToStudentDirectory,
+  subscribeToTeacherRoleConfig,
   subscribeToUserProfile,
   syncDirectoryCompletionCounts,
   syncUserProfile,
   updateCoursePricing,
   updateLiveClassDetails,
+  updateUserGradeLevel,
   updateUserProfileDetails,
   uploadTeacherVideoFile,
 } from './services/courseSync';
 import {
   AppPage,
+  AssessmentFrequency,
+  AssessmentQuestionItem,
+  BACKUP_LEVEL_OPTIONS,
+  ClaimedFreeCourseReward,
+  ClassAssessmentRecord,
   CourseLesson,
   CourseRecord,
   CurrencyCode,
   DEFAULT_COURSE_ID,
   EmailAccountRecord,
+  formatGradeLevelLabel,
+  formatLearningGoalLabel,
   formatPriceLabel,
+  GRADE_LEVEL_OPTIONS,
+  GradeLevel,
+  isBackupGradeLevel,
+  isSchoolClassGradeLevel,
+  LearningGoal,
   LiveClassRecord,
   LiveClassStatus,
   LiveClassStreamType,
   PublishedCourseModuleRecord,
+  sanitizeGradeLevel,
+  sanitizeLearningGoal,
+  SOLE_TEACHER_EMAIL,
   SOLE_TEACHER_NAME,
+  STUDENT_CLASS_OPTIONS,
   StudentDirectoryRecord,
+  TeacherRoleConfig,
   UserProfileData,
 } from './types/course';
 import { INITIAL_LESSONS } from './data/initialCourse';
+import {
+  CLASS_STARTER_COURSES,
+  CLASS_STARTER_LESSONS,
+} from './data/classCurriculum';
+import {
+  AssessmentResultRecord,
+  evaluateUserBadges,
+} from './data/achievementBadges';
 import { TopBar } from './components/TopBar';
 import { CompletionGateSection } from './components/CompletionGateSection';
 import { UploadVideoModal } from './components/UploadVideoModal';
@@ -69,21 +108,29 @@ import {
   QueuedCourseModuleDraft,
 } from './components/CreateCourseModal';
 import { CreateLiveClassModal } from './components/CreateLiveClassModal';
+import { CreateAssessmentModal } from './components/CreateAssessmentModal';
+import { StudentClassPickerModal } from './components/StudentClassPickerModal';
 import { CoursesPage } from './components/pages/CoursesPage';
 import { LiveClassesPage } from './components/pages/LiveClassesPage';
 import { ClassroomPage } from './components/pages/ClassroomPage';
 import { ProfilePage } from './components/pages/ProfilePage';
 import { TeacherPage } from './components/pages/TeacherPage';
+import { GuestLandingPage } from './components/GuestLandingPage';
 import { buildAppPath, parseAppLocation } from './utils/urlRouting';
 
 const STORAGE_KEY = 'luminacourse_progress_v2';
 const GUEST_PROFILE_KEY = 'luminacourse_guest_profile_v1';
 const GUEST_EMAILS_KEY = 'luminacourse_guest_emails_v1';
+const GUEST_ASSESSMENTS_KEY = 'luminacourse_assessments_v1';
+const GUEST_FREE_COURSE_KEY = 'luminacourse_free_course_reward_v1';
+const SIGNUP_GRADE_SESSION_KEY = 'gyanapulse_signup_grade_v1';
+const SIGNUP_GOAL_SESSION_KEY = 'gyanapulse_signup_goal_v1';
 
 const DEFAULT_COURSE: CourseRecord = {
   courseId: DEFAULT_COURSE_ID,
   title: 'Systems & Science Video Lecture Course',
   track: 'Systems & Science Track',
+  gradeLevel: 'all',
   description:
     'Watch each video lecture, write your personal study notes, and mark modules complete to track your course progress.',
   price: 0,
@@ -105,6 +152,8 @@ function createDefaultGuestProfile(): UserProfileData {
     role: 'student',
     currentProfession: 'Student',
     previousProfession: 'Fresher / None',
+    gradeLevel: 'class-10',
+    learningGoal: 'studying_in_class',
   };
 }
 
@@ -180,6 +229,40 @@ function loadLocalLessons(): CourseLesson[] {
   }
 }
 
+function loadLocalAssessments(): Record<string, AssessmentResultRecord> {
+  try {
+    const raw = localStorage.getItem(GUEST_ASSESSMENTS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return {};
+    return parsed as Record<string, AssessmentResultRecord>;
+  } catch {
+    return {};
+  }
+}
+
+function loadLocalFreeCourseReward(): ClaimedFreeCourseReward | null {
+  try {
+    const raw = localStorage.getItem(GUEST_FREE_COURSE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<ClaimedFreeCourseReward>;
+    if (!parsed || typeof parsed.courseId !== 'string') return null;
+    return {
+      courseId: parsed.courseId,
+      courseTitle: String(parsed.courseTitle || 'Free Course'),
+      originalPrice: Number(parsed.originalPrice || 0),
+      currency:
+        parsed.currency === 'USD' || parsed.currency === 'EUR'
+          ? parsed.currency
+          : 'INR',
+      unlockedCount: Number(parsed.unlockedCount || 5),
+      claimedAt: String(parsed.claimedAt || new Date().toISOString()),
+    };
+  } catch {
+    return null;
+  }
+}
+
 export default function App() {
   const initialRoute = useMemo(() => parseAppLocation(), []);
   const [activePage, setActivePage] = useState<AppPage>(initialRoute.page);
@@ -189,6 +272,14 @@ export default function App() {
   const [authError, setAuthError] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
+
+  const [teacherRoleConfig, setTeacherRoleConfig] = useState<TeacherRoleConfig>({
+    teacherEmail: SOLE_TEACHER_EMAIL,
+    teacherName: SOLE_TEACHER_NAME,
+    teacherEmails: [SOLE_TEACHER_EMAIL],
+  });
+  const teacherEmailsRef = useRef<string[]>([SOLE_TEACHER_EMAIL]);
+  teacherEmailsRef.current = teacherRoleConfig.teacherEmails;
 
   const [userProfile, setUserProfile] = useState<UserProfileData>(() =>
     loadGuestProfile()
@@ -202,6 +293,11 @@ export default function App() {
 
   const [publishedCourses, setPublishedCourses] = useState<CourseRecord[]>([]);
   const [liveClasses, setLiveClasses] = useState<LiveClassRecord[]>([]);
+  const [teacherAssessments, setTeacherAssessments] = useState<
+    ClassAssessmentRecord[]
+  >([]);
+  const [catalogGradeFilter, setCatalogGradeFilter] =
+    useState<GradeLevel>('all');
   const [activeCourseId, setActiveCourseId] = useState<string>(
     initialRoute.courseId || DEFAULT_COURSE_ID
   );
@@ -213,6 +309,12 @@ export default function App() {
   >([]);
   const [hiddenBuiltInIds, setHiddenBuiltInIds] = useState<string[]>([]);
   const [localUploads, setLocalUploads] = useState<CourseLesson[]>([]);
+  const [assessmentResults, setAssessmentResults] = useState<
+    Record<string, AssessmentResultRecord>
+  >(() => loadLocalAssessments());
+  const [claimedFreeCourse, setClaimedFreeCourse] =
+    useState<ClaimedFreeCourseReward | null>(() => loadLocalFreeCourseReward());
+
   const [progressMap, setProgressMap] = useState<
     Record<string, { personalNotes: string; completed: boolean; title?: string }>
   >(() => {
@@ -238,17 +340,33 @@ export default function App() {
   const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [isCreateCourseOpen, setIsCreateCourseOpen] = useState(false);
   const [isCreateLiveClassOpen, setIsCreateLiveClassOpen] = useState(false);
+  const [isCreateAssessmentOpen, setIsCreateAssessmentOpen] = useState(false);
+  const [needsOnboardingClassSelection, setNeedsOnboardingClassSelection] =
+    useState(false);
+  const [savingOnboardingGrade, setSavingOnboardingGrade] = useState(false);
+  const [syncedProfileUid, setSyncedProfileUid] = useState<string | null>(null);
 
+  const pendingSignUpGradeRef = useRef<GradeLevel | undefined>(undefined);
+  const pendingSignUpGoalRef = useRef<LearningGoal | undefined>(undefined);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const progressMapRef = useRef(progressMap);
   progressMapRef.current = progressMap;
+  const assessmentResultsRef = useRef(assessmentResults);
+  assessmentResultsRef.current = assessmentResults;
+  const claimedFreeCourseRef = useRef(claimedFreeCourse);
+  claimedFreeCourseRef.current = claimedFreeCourse;
   const lastSyncedCountsRef = useRef<{
     uid: string;
     completed: number;
     total: number;
   } | null>(null);
 
-  const isTeacher = Boolean(currentUser && userProfile.role === 'teacher');
+  const isTeacher = Boolean(
+    currentUser &&
+      (userProfile.role === 'teacher' ||
+        resolveUserRole(currentUser.email, teacherRoleConfig.teacherEmails) ===
+          'teacher')
+  );
 
   const navigateToPage = (
     page: AppPage,
@@ -298,50 +416,113 @@ export default function App() {
   }, [isTeacher]);
 
   useEffect(() => {
-    if (activePage === 'teacher' && !isTeacher) {
-      setActivePage('courses');
+    if (!isTeacher) {
+      setIsUploadOpen(false);
+      setIsCreateCourseOpen(false);
+      setIsCreateLiveClassOpen(false);
+      setIsCreateAssessmentOpen(false);
+      if (activePage === 'teacher') {
+        setActivePage('courses');
+      }
     }
   }, [activePage, isTeacher]);
 
-  // Merge DEFAULT_COURSE with any Firestore pricing override for default-systems-track
+  // Merge DEFAULT_COURSE & CLASS_STARTER_COURSES with Firestore pricing overrides + custom courses
   const courses = useMemo<CourseRecord[]>(() => {
-    const defaultOverride = publishedCourses.find(
-      (c) => c.courseId === DEFAULT_COURSE_ID
-    );
-    const mergedDefault: CourseRecord = defaultOverride
-      ? {
-          ...DEFAULT_COURSE,
-          price: defaultOverride.price,
-          currency: defaultOverride.currency,
-          isDefault: true,
-        }
-      : DEFAULT_COURSE;
+    const starterCourses = [DEFAULT_COURSE, ...CLASS_STARTER_COURSES];
+    const starterIds = new Set(starterCourses.map((c) => c.courseId));
 
-    const others = publishedCourses.filter(
-      (c) => c.courseId !== DEFAULT_COURSE_ID
-    );
-    return [mergedDefault, ...others];
+    const mergedStarters: CourseRecord[] = starterCourses.map((starter) => {
+      const override = publishedCourses.find(
+        (c) => c.courseId === starter.courseId
+      );
+      return override
+        ? {
+            ...starter,
+            price: override.price,
+            currency: override.currency,
+            isDefault: true,
+          }
+        : starter;
+    });
+
+    const others = publishedCourses.filter((c) => !starterIds.has(c.courseId));
+    return [...mergedStarters, ...others];
   }, [publishedCourses]);
 
-  useEffect(() => {
-    if (!courses.some((c) => c.courseId === activeCourseId)) {
-      setActiveCourseId(DEFAULT_COURSE_ID);
+  const studentGoal: LearningGoal = userProfile.learningGoal || 'studying_in_class';
+  const studentClassGrade: GradeLevel = isSchoolClassGradeLevel(userProfile.gradeLevel)
+    ? userProfile.gradeLevel!
+    : 'class-10';
+  const studentBackupGrade: GradeLevel = isBackupGradeLevel(catalogGradeFilter)
+    ? catalogGradeFilter
+    : isBackupGradeLevel(userProfile.gradeLevel)
+    ? userProfile.gradeLevel!
+    : 'fresher';
+
+  const allowGradeFilter = isTeacher || studentGoal === 'backup';
+  const filterGradeOptions = isTeacher
+    ? GRADE_LEVEL_OPTIONS
+    : studentGoal === 'backup'
+    ? BACKUP_LEVEL_OPTIONS
+    : [];
+
+  const effectiveGradeFilter: GradeLevel = isTeacher
+    ? catalogGradeFilter
+    : studentGoal === 'backup'
+    ? studentBackupGrade
+    : studentClassGrade;
+
+  const scopedCourses = useMemo<CourseRecord[]>(() => {
+    if (isTeacher) return courses;
+    if (studentGoal === 'backup') {
+      return courses.filter((c) => isBackupGradeLevel(c.gradeLevel));
     }
-  }, [courses, activeCourseId]);
+    return courses.filter((c) => c.gradeLevel === studentClassGrade);
+  }, [courses, isTeacher, studentGoal, studentClassGrade]);
+
+  const scopedLiveClasses = useMemo<LiveClassRecord[]>(() => {
+    if (isTeacher) return liveClasses;
+    if (studentGoal === 'backup') {
+      return liveClasses.filter((lc) => isBackupGradeLevel(lc.gradeLevel));
+    }
+    return liveClasses.filter((lc) => lc.gradeLevel === studentClassGrade);
+  }, [liveClasses, isTeacher, studentGoal, studentClassGrade]);
+
+  useEffect(() => {
+    if (isTeacher) return;
+    if (catalogGradeFilter !== effectiveGradeFilter) {
+      setCatalogGradeFilter(effectiveGradeFilter);
+    }
+  }, [isTeacher, catalogGradeFilter, effectiveGradeFilter]);
+
+  useEffect(() => {
+    if (scopedCourses.length === 0) return;
+    const targetGradeCourses =
+      !isTeacher && effectiveGradeFilter !== 'all'
+        ? scopedCourses.filter((c) => c.gradeLevel === effectiveGradeFilter)
+        : scopedCourses;
+    const pool = targetGradeCourses.length > 0 ? targetGradeCourses : scopedCourses;
+    if (!pool.some((c) => c.courseId === activeCourseId)) {
+      setActiveCourseId(pool[0].courseId);
+    }
+  }, [scopedCourses, isTeacher, effectiveGradeFilter, activeCourseId]);
 
   const activeCourse =
-    courses.find((c) => c.courseId === activeCourseId) || courses[0];
+    scopedCourses.find((c) => c.courseId === activeCourseId) ||
+    scopedCourses[0] ||
+    courses[0];
 
   const allVisibleLessons = useMemo<CourseLesson[]>(() => {
     const hiddenSet = new Set(hiddenBuiltInIds);
     const list: CourseLesson[] = [];
 
-    for (const base of INITIAL_LESSONS) {
+    for (const base of [...INITIAL_LESSONS, ...CLASS_STARTER_LESSONS]) {
       if (hiddenSet.has(base.id)) continue;
       const prog = progressMap[base.id];
       list.push({
         ...base,
-        courseId: DEFAULT_COURSE_ID,
+        courseId: base.courseId || DEFAULT_COURSE_ID,
         personalNotes: prog?.personalNotes ?? base.personalNotes,
         completed: prog?.completed ?? base.completed,
       });
@@ -384,15 +565,24 @@ export default function App() {
     return list;
   }, [hiddenBuiltInIds, publishedModules, localUploads, progressMap]);
 
+  const scopedLessons = useMemo<CourseLesson[]>(() => {
+    if (isTeacher) return allVisibleLessons;
+    const allowedCourseIds = new Set(scopedCourses.map((c) => c.courseId));
+    return allVisibleLessons.filter((l) =>
+      allowedCourseIds.has(l.courseId || DEFAULT_COURSE_ID)
+    );
+  }, [allVisibleLessons, isTeacher, scopedCourses]);
+
   const lessons = useMemo<CourseLesson[]>(() => {
-    const scoped = allVisibleLessons.filter(
-      (l) => (l.courseId || DEFAULT_COURSE_ID) === activeCourseId
+    const targetId = activeCourse?.courseId || activeCourseId;
+    const scoped = scopedLessons.filter(
+      (l) => (l.courseId || DEFAULT_COURSE_ID) === targetId
     );
     return scoped.map((l, idx) => ({
       ...l,
       order: idx + 1,
     }));
-  }, [allVisibleLessons, activeCourseId]);
+  }, [scopedLessons, activeCourse?.courseId, activeCourseId]);
 
   const latestAllLessonsRef = useRef<CourseLesson[]>(allVisibleLessons);
   latestAllLessonsRef.current = allVisibleLessons;
@@ -417,24 +607,136 @@ export default function App() {
     };
   };
 
+  const badgeSummary = useMemo(
+    () =>
+      evaluateUserBadges(
+        assessmentResults,
+        scopedCourses,
+        getCourseStats,
+        scopedLessons
+      ),
+    [assessmentResults, scopedCourses, scopedLessons]
+  );
+
+  // Public Catalog Summary Listeners (Course Titles/Prices & Live Class Schedule for Advertisement Preview)
+  useEffect(() => {
+    const unsubCourses = subscribeToPublishedCourses(
+      (courseList) => setPublishedCourses(courseList),
+      (err) => setSyncError(err.message)
+    );
+
+    const unsubLive = subscribeToLiveClasses(
+      (classes) => setLiveClasses(classes),
+      (err) => setSyncError(err.message)
+    );
+
+    return () => {
+      unsubCourses();
+      unsubLive();
+    };
+  }, []);
+
+  // Signed-in Only Curriculum Module, Assessments & Settings Listeners (Protected behind Google Sign-In)
+  useEffect(() => {
+    if (!authReady || !currentUser) {
+      setPublishedModules([]);
+      setHiddenBuiltInIds([]);
+      setTeacherAssessments([]);
+      return;
+    }
+
+    const unsubModules = subscribeToPublishedCourseModules(
+      (modules) => setPublishedModules(modules),
+      (err) => setSyncError(err.message)
+    );
+
+    const unsubHidden = subscribeToHiddenBuiltIns(
+      (ids) => setHiddenBuiltInIds(ids),
+      (err) => setSyncError(err.message)
+    );
+
+    const unsubClassAssessments = subscribeToPublishedAssessments(
+      (items) => setTeacherAssessments(items),
+      (err) => setSyncError(err.message)
+    );
+
+    return () => {
+      unsubModules();
+      unsubHidden();
+      unsubClassAssessments();
+    };
+  }, [authReady, currentUser]);
+
+  // Complete mobile/tablet Google Redirect sign-in if returning from redirect
+  useEffect(() => {
+    getRedirectResult(auth).catch((err: unknown) => {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: string }).code)
+          : '';
+      if (code && code !== 'auth/no-auth-event') {
+        setAuthError(
+          err instanceof Error ? err.message : 'Sign-in redirect failed.'
+        );
+      }
+    });
+  }, []);
+
   // Firebase Authentication State Listener
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       setCurrentUser(user);
       setAuthReady(true);
       setSyncError(null);
+      setSyncedProfileUid(null);
       lastSyncedCountsRef.current = null;
 
       if (user) {
+        let preferredGrade = pendingSignUpGradeRef.current;
+        let preferredGoal = pendingSignUpGoalRef.current;
+        pendingSignUpGradeRef.current = undefined;
+        pendingSignUpGoalRef.current = undefined;
+        try {
+          if (!preferredGrade) {
+            const stored = sessionStorage.getItem(SIGNUP_GRADE_SESSION_KEY);
+            if (stored && stored !== 'all') {
+              preferredGrade = sanitizeGradeLevel(stored);
+            }
+          }
+          if (!preferredGoal) {
+            const storedGoal = sessionStorage.getItem(SIGNUP_GOAL_SESSION_KEY);
+            preferredGoal = sanitizeLearningGoal(storedGoal);
+          }
+          sessionStorage.removeItem(SIGNUP_GRADE_SESSION_KEY);
+          sessionStorage.removeItem(SIGNUP_GOAL_SESSION_KEY);
+        } catch {
+          // Ignore sessionStorage errors
+        }
+
         try {
           const allLessons = latestAllLessonsRef.current;
           const completed = allLessons.filter((l) => l.completed).length;
-          const synced = await syncUserProfile(
+          const { profile: synced, isNewProfile } = await syncUserProfile(
             user,
             completed,
-            Math.max(1, allLessons.length)
+            Math.max(1, allLessons.length),
+            teacherEmailsRef.current,
+            preferredGrade,
+            preferredGoal
           );
           setUserProfile(synced);
+          setSyncedProfileUid(user.uid);
+
+          if (synced.role === 'student') {
+            if (preferredGrade && preferredGrade !== 'all') {
+              setCatalogGradeFilter(synced.gradeLevel || preferredGrade);
+              setNeedsOnboardingClassSelection(false);
+            } else if (isNewProfile) {
+              setNeedsOnboardingClassSelection(true);
+            }
+          } else {
+            setNeedsOnboardingClassSelection(false);
+          }
         } catch (err) {
           console.error('Failed to sync profile:', err);
           setSyncError(
@@ -444,11 +746,15 @@ export default function App() {
           );
         }
       } else {
+        setSyncedProfileUid(null);
         resetSyncSessionState();
-        setPublishedCourses([]);
-        setPublishedModules([]);
-        setLiveClasses([]);
-        setHiddenBuiltInIds([]);
+        setNeedsOnboardingClassSelection(false);
+        setCatalogGradeFilter('all');
+        setTeacherRoleConfig({
+          teacherEmail: SOLE_TEACHER_EMAIL,
+          teacherName: SOLE_TEACHER_NAME,
+          teacherEmails: [SOLE_TEACHER_EMAIL],
+        });
         const local = loadLocalLessons();
         const nextMap: Record<
           string,
@@ -461,6 +767,8 @@ export default function App() {
           };
         }
         setProgressMap(nextMap);
+        setAssessmentResults(loadLocalAssessments());
+        setClaimedFreeCourse(loadLocalFreeCourseReward());
         setUserProfile(loadGuestProfile());
         setEmailAccounts(loadGuestEmails());
         setStudentDirectory([]);
@@ -469,7 +777,7 @@ export default function App() {
     return () => unsubscribe();
   }, []);
 
-  // Firestore Profile, Emails, Courses, Published Modules, Live Classes & Settings Listeners
+  // Signed-in User Profile, Emails, Active Teacher Role, Assessments & Rewards Listeners
   useEffect(() => {
     if (!authReady || !currentUser) return;
 
@@ -487,39 +795,73 @@ export default function App() {
       (err) => setSyncError(err.message)
     );
 
-    const unsubCourses = subscribeToPublishedCourses(
-      (courseList) => setPublishedCourses(courseList),
+    const unsubTeacherRole = subscribeToTeacherRoleConfig(
+      (config) => setTeacherRoleConfig(config),
       (err) => setSyncError(err.message)
     );
 
-    const unsubModules = subscribeToPublishedCourseModules(
-      (modules) => setPublishedModules(modules),
+    const unsubAssessments = subscribeToAssessmentResults(
+      currentUser.uid,
+      (cloudResults) => {
+        const guestResults = assessmentResultsRef.current;
+        for (const [cid, localRes] of Object.entries(guestResults)) {
+          if (!cloudResults[cid]) {
+            saveAssessmentResult(currentUser.uid, localRes).catch(() => {});
+          }
+        }
+        setAssessmentResults((prev) => ({ ...prev, ...cloudResults }));
+      },
       (err) => setSyncError(err.message)
     );
 
-    const unsubLive = subscribeToLiveClasses(
-      (classes) => setLiveClasses(classes),
-      (err) => setSyncError(err.message)
-    );
-
-    const unsubHidden = subscribeToHiddenBuiltIns(
-      (ids) => setHiddenBuiltInIds(ids),
+    const unsubReward = subscribeToFreeCourseReward(
+      currentUser.uid,
+      (cloudReward) => {
+        if (cloudReward) {
+          setClaimedFreeCourse(cloudReward);
+        } else if (claimedFreeCourseRef.current) {
+          saveFreeCourseRewardClaim(
+            currentUser.uid,
+            claimedFreeCourseRef.current
+          ).catch(() => {});
+        }
+      },
       (err) => setSyncError(err.message)
     );
 
     return () => {
       unsubProfile();
       unsubEmails();
-      unsubCourses();
-      unsubModules();
-      unsubLive();
-      unsubHidden();
+      unsubTeacherRole();
+      unsubAssessments();
+      unsubReward();
     };
   }, [authReady, currentUser]);
 
-  // Firestore Teacher Directory Listener (ONLY for sole teacher Kartavya Pal)
+  // Automatically align signed-in user's role if Teacher roster updates live
   useEffect(() => {
-    if (!authReady || !currentUser || userProfile.role !== 'teacher') {
+    if (!authReady || !currentUser) return;
+    const expectedRole = resolveUserRole(
+      currentUser.email,
+      teacherRoleConfig.teacherEmails
+    );
+    if (userProfile.uid === currentUser.uid && userProfile.role !== expectedRole) {
+      const allLessons = latestAllLessonsRef.current;
+      const completed = allLessons.filter((l) => l.completed).length;
+      syncUserProfile(
+        currentUser,
+        completed,
+        Math.max(1, allLessons.length),
+        teacherRoleConfig.teacherEmails
+      )
+        .then(({ profile: synced }) => setUserProfile(synced))
+        .catch(() => {});
+    }
+  }, [authReady, currentUser, teacherRoleConfig.teacherEmails, userProfile.uid, userProfile.role]);
+
+  // Firestore Teacher Directory Listener (ONLY for active teacher)
+  useEffect(() => {
+    if (!authReady || !currentUser || !isTeacher) {
       setStudentDirectory([]);
       return;
     }
@@ -530,7 +872,7 @@ export default function App() {
     );
 
     return () => unsubDirectory();
-  }, [authReady, currentUser, userProfile.role]);
+  }, [authReady, currentUser, isTeacher]);
 
   // Firestore Real-Time Per-User Progress Listener
   useEffect(() => {
@@ -587,7 +929,7 @@ export default function App() {
   }, [authReady, currentUser]);
 
   useEffect(() => {
-    if (!authReady || !currentUser) return;
+    if (!authReady || !currentUser || syncedProfileUid !== currentUser.uid) return;
     const completed = allVisibleLessons.filter((l) => l.completed).length;
     const total = Math.max(1, allVisibleLessons.length);
     const prev = lastSyncedCountsRef.current;
@@ -600,12 +942,25 @@ export default function App() {
       return;
     }
     lastSyncedCountsRef.current = { uid: currentUser.uid, completed, total };
-    syncDirectoryCompletionCounts(currentUser.uid, completed, total).catch(
-      (err) => {
-        console.error('Failed to sync directory counts:', err);
-      }
+    const expectedRole = resolveUserRole(
+      currentUser.email,
+      teacherRoleConfig.teacherEmails
     );
-  }, [authReady, currentUser, allVisibleLessons]);
+    syncDirectoryCompletionCounts(
+      currentUser.uid,
+      completed,
+      total,
+      expectedRole
+    ).catch((err) => {
+      console.error('Failed to sync directory counts:', err);
+    });
+  }, [
+    authReady,
+    currentUser,
+    syncedProfileUid,
+    allVisibleLessons,
+    teacherRoleConfig.teacherEmails,
+  ]);
 
   useEffect(() => {
     if (currentUser) return;
@@ -632,9 +987,45 @@ export default function App() {
     }, 4500);
   };
 
-  const handleSignIn = async () => {
+  const handleSignIn = async (
+    preferredGradeLevel?: GradeLevel,
+    preferredLearningGoal?: LearningGoal
+  ) => {
     setAuthBusy(true);
     setAuthError(null);
+    if (preferredGradeLevel && preferredGradeLevel !== 'all') {
+      const sanitized = sanitizeGradeLevel(preferredGradeLevel);
+      pendingSignUpGradeRef.current = sanitized;
+      try {
+        sessionStorage.setItem(SIGNUP_GRADE_SESSION_KEY, sanitized);
+      } catch {
+        // Ignore sessionStorage errors
+      }
+    } else {
+      pendingSignUpGradeRef.current = undefined;
+      try {
+        sessionStorage.removeItem(SIGNUP_GRADE_SESSION_KEY);
+      } catch {
+        // Ignore sessionStorage errors
+      }
+    }
+
+    const sanitizedGoal = sanitizeLearningGoal(preferredLearningGoal);
+    if (sanitizedGoal) {
+      pendingSignUpGoalRef.current = sanitizedGoal;
+      try {
+        sessionStorage.setItem(SIGNUP_GOAL_SESSION_KEY, sanitizedGoal);
+      } catch {
+        // Ignore sessionStorage errors
+      }
+    } else {
+      pendingSignUpGoalRef.current = undefined;
+      try {
+        sessionStorage.removeItem(SIGNUP_GOAL_SESSION_KEY);
+      } catch {
+        // Ignore sessionStorage errors
+      }
+    }
     try {
       await authPersistenceReady;
       await signInWithPopup(auth, googleProvider);
@@ -654,12 +1045,18 @@ export default function App() {
       ) {
         // User dismissed popup
       } else if (code === 'auth/popup-blocked') {
+        const inIframe =
+          typeof window !== 'undefined' && window.self !== window.top;
+        if (!inIframe) {
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        }
         setAuthError(
-          'Your browser blocked the Google sign-in popup. Please allow popups for this site or open the app in a new tab and try again.'
+          'Your browser blocked the Google sign-in popup. Allow popups or open the URL in a mobile/desktop browser tab and try again.'
         );
       } else if (code === 'auth/unauthorized-domain') {
         setAuthError(
-          'This preview domain is not yet authorized in Firebase Auth. Open the app via the official Development/Shared App URL or add this domain in Firebase Console > Authentication > Settings > Authorized domains.'
+          'This domain is not yet authorized in Firebase Auth. Add this domain in Firebase Console > Authentication > Settings > Authorized domains to enable Google Sign-In.'
         );
       } else {
         setAuthError(msg);
@@ -708,6 +1105,8 @@ export default function App() {
     displayName: string;
     currentProfession: string;
     previousProfession: string;
+    gradeLevel: GradeLevel;
+    learningGoal?: LearningGoal;
   }) => {
     if (currentUser) {
       const completed = allVisibleLessons.filter((l) => l.completed).length;
@@ -715,28 +1114,46 @@ export default function App() {
         currentUser,
         updates,
         completed,
-        Math.max(1, allVisibleLessons.length)
+        Math.max(1, allVisibleLessons.length),
+        teacherRoleConfig.teacherEmails
       );
       setUserProfile((prev) => ({
         ...prev,
         displayName: updates.displayName,
         currentProfession: updates.currentProfession,
         previousProfession: updates.previousProfession,
+        gradeLevel: updates.gradeLevel,
+        ...(updates.learningGoal ? { learningGoal: updates.learningGoal } : {}),
       }));
+      setCatalogGradeFilter(updates.gradeLevel);
     } else {
       const nextProfile: UserProfileData = {
         ...userProfile,
         displayName: updates.displayName,
         currentProfession: updates.currentProfession,
         previousProfession: updates.previousProfession,
+        gradeLevel: updates.gradeLevel,
+        ...(updates.learningGoal ? { learningGoal: updates.learningGoal } : {}),
         role: 'student',
       };
       setUserProfile(nextProfile);
+      setCatalogGradeFilter(updates.gradeLevel);
       try {
         localStorage.setItem(GUEST_PROFILE_KEY, JSON.stringify(nextProfile));
       } catch {
         // Ignore storage quota issues
       }
+    }
+  };
+
+  const handleChangeStudentGrade = (nextGrade: GradeLevel) => {
+    setCatalogGradeFilter(nextGrade);
+    setUserProfile((prev) => ({
+      ...prev,
+      gradeLevel: nextGrade,
+    }));
+    if (currentUser && !isTeacher) {
+      updateUserGradeLevel(currentUser.uid, nextGrade).catch(() => {});
     }
   };
 
@@ -827,6 +1244,10 @@ export default function App() {
   };
 
   const handleUploadLesson = (file: File, customTitle: string) => {
+    if (!currentUser || !isTeacher) {
+      setSyncError('Only the active course teacher can upload videos.');
+      return;
+    }
     const newId = `custom-${Date.now()}`;
     const objectUrl = URL.createObjectURL(file);
 
@@ -901,6 +1322,7 @@ export default function App() {
   const handleCreateCourse = async (data: {
     title: string;
     track: string;
+    gradeLevel: GradeLevel;
     description: string;
     price: number;
     currency: CurrencyCode;
@@ -912,6 +1334,7 @@ export default function App() {
     const createdCourse = await createPublishedCourse(currentUser.uid, {
       title: data.title,
       track: data.track,
+      gradeLevel: data.gradeLevel,
       description: data.description,
       price: data.price,
       currency: data.currency,
@@ -992,6 +1415,7 @@ export default function App() {
     courseId?: string;
     title: string;
     description: string;
+    gradeLevel: GradeLevel;
     scheduledAt: string;
     durationMinutes: number;
     status: LiveClassStatus;
@@ -1010,6 +1434,39 @@ export default function App() {
     showNotice(
       `Published live class "${created.title}" (${formatPriceLabel(created.price, created.currency)}).`
     );
+  };
+
+  const handleCreateAssessment = async (data: {
+    title: string;
+    description: string;
+    gradeLevel: GradeLevel;
+    frequency: AssessmentFrequency;
+    scheduledDate?: string;
+    courseId?: string;
+    passingScorePct: number;
+    questions: AssessmentQuestionItem[];
+  }) => {
+    if (!currentUser || !isTeacher) {
+      throw new Error(
+        'Only the course teacher can add Class 1-10 or daily assessments.'
+      );
+    }
+    const created = await createClassAssessment(currentUser.uid, data);
+    showNotice(
+      `Published ${formatGradeLevelLabel(created.gradeLevel)} assessment "${created.title}".`
+    );
+  };
+
+  const handleDeleteAssessment = async (assessment: ClassAssessmentRecord) => {
+    if (!currentUser || !isTeacher) return;
+    try {
+      await deleteClassAssessment(assessment.assessmentId);
+      showNotice(`Deleted assessment "${assessment.title}".`);
+    } catch (err) {
+      setSyncError(
+        err instanceof Error ? err.message : 'Unable to delete assessment.'
+      );
+    }
   };
 
   const handleUpdateLiveClassStatus = async (
@@ -1060,16 +1517,16 @@ export default function App() {
   };
 
   const handleRemoveLesson = async (lesson: CourseLesson) => {
-    if (lesson.isCustomUpload) {
-      setLocalUploads((prev) => prev.filter((item) => item.id !== lesson.id));
-      showNotice(`Deleted module "${lesson.title}".`);
+    if (!currentUser || !isTeacher) {
+      setSyncError(
+        `Only the active course teacher (${teacherRoleConfig.teacherName}) can delete course modules.`
+      );
       return;
     }
 
-    if (!currentUser || !isTeacher) {
-      setSyncError(
-        `Only the course teacher (${SOLE_TEACHER_NAME}) can delete published course modules.`
-      );
+    if (lesson.isCustomUpload) {
+      setLocalUploads((prev) => prev.filter((item) => item.id !== lesson.id));
+      showNotice(`Deleted module "${lesson.title}".`);
       return;
     }
 
@@ -1107,6 +1564,36 @@ export default function App() {
         err instanceof Error ? err.message : 'Unable to restore module.'
       );
     }
+  };
+
+  const handleAddCoTeacher = async (targetEmail: string) => {
+    if (!currentUser || !isTeacher) {
+      throw new Error('Only an active Teacher can appoint another Teacher.');
+    }
+    const updated = await addCoTeacher(
+      currentUser,
+      targetEmail,
+      teacherRoleConfig
+    );
+    setTeacherRoleConfig(updated);
+    showNotice(
+      `Added ${targetEmail.trim().toLowerCase()} as a Teacher. Your Teacher post remains active.`
+    );
+  };
+
+  const handleRemoveCoTeacher = async (targetEmail: string) => {
+    if (!currentUser || !isTeacher) {
+      throw new Error('Only an active Teacher can manage Teacher access.');
+    }
+    const updated = await removeCoTeacher(
+      currentUser,
+      targetEmail,
+      teacherRoleConfig
+    );
+    setTeacherRoleConfig(updated);
+    showNotice(
+      `Removed Teacher access for ${targetEmail.trim().toLowerCase()}.`
+    );
   };
 
   const handleSavePersonalNotes = (notesText: string) => {
@@ -1170,12 +1657,109 @@ export default function App() {
     showNotice(`Reset progress for "${activeCourse.title}".`);
   };
 
+  const handleSubmitAssessment = async (result: AssessmentResultRecord) => {
+    setAssessmentResults((prev) => {
+      const next = { ...prev, [result.courseId]: result };
+      if (!currentUser) {
+        try {
+          localStorage.setItem(GUEST_ASSESSMENTS_KEY, JSON.stringify(next));
+        } catch {
+          // Ignore storage quota issues
+        }
+      }
+      return next;
+    });
+
+    if (currentUser) {
+      await saveAssessmentResult(currentUser.uid, result);
+    }
+
+    if (isTeacher) {
+      showNotice(
+        `Submitted "${result.courseTitle}" preview test (${result.scorePct}%).`
+      );
+    } else if (result.passed) {
+      showNotice(
+        `Passed "${result.courseTitle}" assessment (${result.scorePct}%)!`
+      );
+    } else {
+      showNotice(
+        `Scored ${result.scorePct}% on "${result.courseTitle}". Aim for 80%+ to master this module.`
+      );
+    }
+  };
+
+  const handleClaimFreeCourse = async (course: CourseRecord) => {
+    if (
+      isTeacher ||
+      !badgeSummary.eligibleForFreeCourse ||
+      course.price <= 0 ||
+      claimedFreeCourse
+    ) {
+      return;
+    }
+    const reward: ClaimedFreeCourseReward = {
+      courseId: course.courseId,
+      courseTitle: course.title,
+      originalPrice: course.price,
+      currency: course.currency,
+      unlockedCount: badgeSummary.unlockedCount,
+      claimedAt: new Date().toISOString(),
+    };
+
+    setClaimedFreeCourse(reward);
+    if (currentUser) {
+      await saveFreeCourseRewardClaim(currentUser.uid, reward);
+    } else {
+      try {
+        localStorage.setItem(GUEST_FREE_COURSE_KEY, JSON.stringify(reward));
+      } catch {
+        // Ignore storage quota issues
+      }
+    }
+    showNotice(
+      `Congratulations! Claimed "${course.title}" (${formatPriceLabel(
+        course.price,
+        course.currency
+      )}) completely FREE with your ${badgeSummary.unlockedCount} Achievements!`
+    );
+  };
+
+  if (!authReady) {
+    return (
+      <div className="min-h-screen bg-slate-50 text-slate-900 flex items-center justify-center p-6">
+        <div className="text-center space-y-2">
+          <p className="font-display text-xl font-bold text-slate-900">
+            Gyana Pulse
+          </p>
+          <p className="text-xs text-slate-500">Checking account session...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!currentUser) {
+    return (
+      <GuestLandingPage
+        courses={courses}
+        liveClasses={liveClasses}
+        activeTeacherName={teacherRoleConfig.teacherName}
+        authReady={authReady}
+        authBusy={authBusy}
+        authError={authError}
+        onSignIn={handleSignIn}
+      />
+    );
+  }
+
   return (
-    <div id="top" className="min-h-screen bg-slate-50 text-slate-900">
+    <div id="top" className="min-h-screen bg-slate-50 text-slate-900 overflow-x-hidden">
       <TopBar
         activePage={activePage}
         onNavigatePage={navigateToPage}
-        onOpenUpload={() => setIsUploadOpen(true)}
+        onOpenUpload={() => {
+          if (isTeacher) setIsUploadOpen(true);
+        }}
         isTeacher={isTeacher}
         liveCount={liveNowCount}
       />
@@ -1201,7 +1785,7 @@ export default function App() {
                 }`}
               >
                 {userProfile.role === 'teacher'
-                  ? `Teacher (${SOLE_TEACHER_NAME})`
+                  ? `Teacher (${userProfile.displayName || teacherRoleConfig.teacherName})`
                   : 'Student'}
               </span>
               <span className="text-slate-300" aria-hidden="true">
@@ -1210,6 +1794,19 @@ export default function App() {
               <span className="text-slate-600">
                 {userProfile.currentProfession}
               </span>
+              {userProfile.role !== 'teacher' && (
+                <>
+                  <span className="text-slate-300" aria-hidden="true">
+                    ·
+                  </span>
+                  <span className="font-medium text-sky-800">
+                    {formatGradeLevelLabel(userProfile.gradeLevel || 'class-10')}
+                    {userProfile.learningGoal
+                      ? ` · ${formatLearningGoalLabel(userProfile.learningGoal)}`
+                      : ''}
+                  </span>
+                </>
+              )}
               {activeContactEmail && (
                 <>
                   <span className="text-slate-300" aria-hidden="true">
@@ -1256,7 +1853,7 @@ export default function App() {
                 <button
                   type="button"
                   disabled={!authReady || authBusy}
-                  onClick={handleSignIn}
+                  onClick={() => handleSignIn()}
                   className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 disabled:bg-slate-400 rounded-lg transition-colors cursor-pointer min-h-[34px]"
                 >
                   <LogIn className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1296,11 +1893,21 @@ export default function App() {
         {/* Active Page View */}
         {activePage === 'courses' && (
           <CoursesPage
-            courses={courses}
+            courses={scopedCourses}
             activeCourse={activeCourse}
             activeCourseLessons={lessons}
+            selectedGrade={effectiveGradeFilter}
+            onChangeGrade={setCatalogGradeFilter}
+            gradeOptions={filterGradeOptions}
+            showGradeTabs={allowGradeFilter}
             getCourseStats={getCourseStats}
             isTeacher={isTeacher}
+            activeTeacherName={teacherRoleConfig.teacherName}
+            unlockedBadgeCount={badgeSummary.unlockedCount}
+            eligibleForFreeCourse={badgeSummary.eligibleForFreeCourse}
+            claimedFreeCourse={claimedFreeCourse}
+            onClaimFreeCourse={handleClaimFreeCourse}
+            onOpenCompletionBadges={() => navigateToPage('completion')}
             onSelectCourse={(courseId) => setActiveCourseId(courseId)}
             onSelectCourseAndOpenClassroom={(courseId) => {
               setActiveCourseId(courseId);
@@ -1309,12 +1916,16 @@ export default function App() {
             onOpenLessonInClassroom={(lessonId) => {
               setActiveLessonId(lessonId);
               navigateToPage('classroom', {
-                courseId: activeCourseId,
+                courseId: activeCourse.courseId,
                 lessonId,
               });
             }}
-            onOpenCreateCourse={() => setIsCreateCourseOpen(true)}
-            onOpenUploadVideo={() => setIsUploadOpen(true)}
+            onOpenCreateCourse={() => {
+              if (isTeacher) setIsCreateCourseOpen(true);
+            }}
+            onOpenUploadVideo={() => {
+              if (isTeacher) setIsUploadOpen(true);
+            }}
             onOpenLiveClasses={() => navigateToPage('live')}
             onUpdateCoursePrice={handleUpdateCoursePrice}
             onDeleteCourse={handleDeleteCourse}
@@ -1324,14 +1935,19 @@ export default function App() {
 
         {activePage === 'live' && (
           <LiveClassesPage
-            liveClasses={liveClasses}
-            courses={courses}
+            liveClasses={scopedLiveClasses}
+            courses={scopedCourses}
             selectedClassId={activeLiveClassId}
             onSelectClass={(classId) => {
               setActiveLiveClassId(classId);
               navigateToPage('live', { liveClassId: classId, skipScroll: true });
             }}
+            selectedGrade={effectiveGradeFilter}
+            onChangeGrade={setCatalogGradeFilter}
+            gradeOptions={filterGradeOptions}
+            showGradeTabs={allowGradeFilter}
             isTeacher={isTeacher}
+            activeTeacherName={teacherRoleConfig.teacherName}
             currentUser={currentUser}
             viewerName={userProfile.displayName}
             onOpenCreateLiveClass={() => setIsCreateLiveClassOpen(true)}
@@ -1344,7 +1960,7 @@ export default function App() {
         {activePage === 'classroom' && (
           <ClassroomPage
             activeCourse={activeCourse}
-            courses={courses}
+            courses={scopedCourses}
             lessons={lessons}
             activeLesson={activeLesson}
             activeLessonId={activeLessonId}
@@ -1359,7 +1975,7 @@ export default function App() {
             onSelectLesson={(lessonId) => {
               setActiveLessonId(lessonId);
               navigateToPage('classroom', {
-                courseId: activeCourseId,
+                courseId: activeCourse.courseId,
                 lessonId,
                 skipScroll: true,
               });
@@ -1373,11 +1989,17 @@ export default function App() {
             onToggleComplete={handleToggleComplete}
             onSavePersonalNotes={handleSavePersonalNotes}
             isTeacher={isTeacher}
+            activeTeacherName={teacherRoleConfig.teacherName}
+            claimedFreeCourse={claimedFreeCourse}
             onRemoveLesson={handleRemoveLesson}
             onBackToCourses={() => navigateToPage('courses')}
             onOpenCompletion={() => navigateToPage('completion')}
-            onOpenUploadVideo={() => setIsUploadOpen(true)}
-            onOpenCreateCourse={() => setIsCreateCourseOpen(true)}
+            onOpenUploadVideo={() => {
+              if (isTeacher) setIsUploadOpen(true);
+            }}
+            onOpenCreateCourse={() => {
+              if (isTeacher) setIsCreateCourseOpen(true);
+            }}
           />
         )}
 
@@ -1385,13 +2007,33 @@ export default function App() {
           <CompletionGateSection
             courseTitle={activeCourse.title}
             courseTrack={activeCourse.track}
-            courses={courses}
+            activeCourse={activeCourse}
+            courses={scopedCourses}
             activeCourseId={activeCourse.courseId}
             onSelectCourse={(courseId) => setActiveCourseId(courseId)}
             lessons={lessons}
+            allLessons={scopedLessons}
             watchedPercentMap={watchedPercentMap}
+            assessmentResults={assessmentResults}
+            getCourseStats={getCourseStats}
+            onSubmitAssessment={handleSubmitAssessment}
+            onOpenProfileBadges={() => navigateToPage('profile')}
             defaultStudentName={userProfile.displayName}
             userRole={userProfile.role}
+            isTeacher={isTeacher}
+            selectedGrade={
+              effectiveGradeFilter === 'all' ? 'class-1' : effectiveGradeFilter
+            }
+            onChangeGrade={handleChangeStudentGrade}
+            gradeOptions={
+              isTeacher ? STUDENT_CLASS_OPTIONS : filterGradeOptions
+            }
+            showGradeSelector={allowGradeFilter}
+            teacherAssessments={teacherAssessments}
+            onOpenCreateAssessment={() => {
+              if (isTeacher) setIsCreateAssessmentOpen(true);
+            }}
+            activeTeacherName={teacherRoleConfig.teacherName}
             currentProfession={userProfile.currentProfession}
             previousProfession={userProfile.previousProfession}
             onOpenLesson={(lessonId) => {
@@ -1409,7 +2051,19 @@ export default function App() {
             isSignedIn={Boolean(currentUser)}
             authReady={authReady}
             authBusy={authBusy}
-            onSignIn={handleSignIn}
+            activeTeacherName={teacherRoleConfig.teacherName}
+            assessmentResults={assessmentResults}
+            courses={scopedCourses}
+            allLessons={scopedLessons}
+            getCourseStats={getCourseStats}
+            claimedFreeCourse={claimedFreeCourse}
+            onClaimFreeCourse={handleClaimFreeCourse}
+            onOpenCourse={(courseId) => {
+              setActiveCourseId(courseId);
+              navigateToPage('classroom', { courseId, lessonId: '' });
+            }}
+            onOpenAssessment={() => navigateToPage('completion')}
+            onSignIn={() => handleSignIn()}
             onSignOut={handleSignOut}
             onSaveProfile={handleSaveProfile}
             onAddEmail={handleAddEmail}
@@ -1422,32 +2076,41 @@ export default function App() {
           <TeacherPage
             courses={courses}
             liveClasses={liveClasses}
+            teacherAssessments={teacherAssessments}
             allVisibleLessons={allVisibleLessons}
             hiddenBuiltInIds={hiddenBuiltInIds}
             entries={studentDirectory}
+            activeTeacherEmail={teacherRoleConfig.teacherEmail}
+            activeTeacherName={teacherRoleConfig.teacherName}
+            teacherEmails={teacherRoleConfig.teacherEmails}
+            currentTeacherEmail={currentUser.email || ''}
+            currentTeacherUid={currentUser.uid}
+            onAddCoTeacher={handleAddCoTeacher}
+            onRemoveCoTeacher={handleRemoveCoTeacher}
             onOpenCreateCourse={() => setIsCreateCourseOpen(true)}
             onOpenCreateLiveClass={() => setIsCreateLiveClassOpen(true)}
+            onOpenCreateAssessment={() => setIsCreateAssessmentOpen(true)}
             onOpenUploadVideo={() => setIsUploadOpen(true)}
             onDeleteCourse={handleDeleteCourse}
             onDeleteLiveClass={handleDeleteLiveClass}
+            onDeleteAssessment={handleDeleteAssessment}
             onRemoveLesson={handleRemoveLesson}
             onRestoreBuiltInLesson={handleRestoreBuiltInLesson}
           />
         )}
       </main>
 
-      <UploadVideoModal
-        isOpen={isUploadOpen}
-        onClose={() => setIsUploadOpen(false)}
-        isTeacher={isTeacher}
-        activeCourseTitle={activeCourse.title}
-        onUploadLesson={handleUploadLesson}
-        onPublishUploadedVideoLesson={handlePublishUploadedVideoLesson}
-        onPublishStreamLesson={handlePublishStreamLesson}
-      />
-
       {isTeacher && (
         <>
+          <UploadVideoModal
+            isOpen={isUploadOpen}
+            onClose={() => setIsUploadOpen(false)}
+            isTeacher={isTeacher}
+            activeCourseTitle={activeCourse.title}
+            onUploadLesson={handleUploadLesson}
+            onPublishUploadedVideoLesson={handlePublishUploadedVideoLesson}
+            onPublishStreamLesson={handlePublishStreamLesson}
+          />
           <CreateCourseModal
             isOpen={isCreateCourseOpen}
             onClose={() => setIsCreateCourseOpen(false)}
@@ -1459,8 +2122,48 @@ export default function App() {
             courses={courses}
             onCreateLiveClass={handleCreateLiveClass}
           />
+          <CreateAssessmentModal
+            isOpen={isCreateAssessmentOpen}
+            onClose={() => setIsCreateAssessmentOpen(false)}
+            courses={courses}
+            onCreateAssessment={handleCreateAssessment}
+          />
         </>
       )}
+
+      <StudentClassPickerModal
+        isOpen={Boolean(currentUser && !isTeacher && needsOnboardingClassSelection)}
+        mode="onboarding"
+        studentName={userProfile.displayName}
+        initialGrade={userProfile.gradeLevel || 'class-10'}
+        initialGoal={userProfile.learningGoal || 'studying_in_class'}
+        busy={savingOnboardingGrade}
+        onConfirmClass={async (chosenGrade, chosenGoal) => {
+          if (!currentUser) return;
+          setSavingOnboardingGrade(true);
+          try {
+            await updateUserGradeLevel(currentUser.uid, chosenGrade, chosenGoal);
+            setUserProfile((prev) => ({
+              ...prev,
+              gradeLevel: chosenGrade,
+              learningGoal: chosenGoal,
+            }));
+            setCatalogGradeFilter(chosenGrade);
+            setNeedsOnboardingClassSelection(false);
+            showNotice(
+              `Saved ${formatGradeLevelLabel(chosenGrade)} (${formatLearningGoalLabel(chosenGoal)}). Courses and Daily Assessments are ready!`
+            );
+          } catch (err) {
+            setSyncError(
+              err instanceof Error
+                ? err.message
+                : 'Unable to save your selected class.'
+            );
+          } finally {
+            setSavingOnboardingGrade(false);
+          }
+        }}
+      />
     </div>
   );
 }

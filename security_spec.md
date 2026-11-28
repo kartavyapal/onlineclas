@@ -1,23 +1,26 @@
 # Security Specification — LuminaCourse Firestore Rules
 
 ## Data Invariants
-1. Only one user (`request.auth.token.email == 'kartavyapal251@gmail.com' && request.auth.token.email_verified == true`) can ever hold `role == 'teacher'` (Kartavya Pal). All other users are strictly enforced to `role == 'student'`.
+1. `kartavyapal251@gmail.com` (Kartavya Pal) is the permanent Primary Teacher (`isPrimaryTeacher()`). Additional verified users may hold `role == 'teacher'` if and only if their lowercase email is listed in `/courseSettings/teacherRole.teacherEmails` (bounded list, max 25). Legacy transfer-power demotion is permanently removed: appointing a teacher never demotes the appointing teacher or `kartavyapal251@gmail.com`. All other users are strictly enforced to `role == 'student'`.
 2. Private PII (`/users/{userId}/private/profile` and `/users/{userId}/emailAccounts/{emailId}`) is readable and writable strictly by the verified owner (`request.auth.uid == userId`).
-3. Non-PII learner directory entries (`/studentDirectory/{userId}`) store display name, role, current profession, previous profession, and completion counts (no emails), readable by the owner or the sole teacher (`isTeacher()`).
+3. Non-PII learner directory entries (`/studentDirectory/{userId}`) store display name, role, current profession, previous profession, optional `gradeLevel` (`all`, `fresher`, `intermediate`, `professional`, `class-1`..`class-10`), optional `learningGoal` (`studying_in_class` | `backup`), and completion counts (no emails), readable by the owner or an active teacher (`isTeacher()`).
 4. Every write validates strict key allowlists (`hasAll`/`hasOnly`), field types/lengths, immutable identity/creation timestamps, and `request.time`.
-5. Shared courses (`/courses/{courseId}`), course modules (`/courseModules/{moduleId}`), live online classes (`/liveClasses/{classId}`), and curriculum settings (`/courseSettings/hiddenBuiltIns`) are writable strictly by `isTeacher()` (Kartavya Pal) and readable by verified users.
-6. Course prices and live class prices are bounded numbers (`0` to `1,000,000`) with strict currency allowlists (`INR`, `USD`, `EUR`), and live class URLs strictly enforce `https://` to prevent script-scheme injection.
+5. Published non-PII catalog documents (`/courses/{courseId}`, `/liveClasses/{classId}` with `isPublished == true`) and `/courseSettings/hiddenBuiltIns` are publicly readable so guest visitors see the advertisement showcase; `/courseModules/{moduleId}` and `/assessments/{assessmentId}` require `isVerifiedUser()`; all writes to courses, modules, live classes, and assessments remain strictly gated to `isTeacher()`.
+6. `/courseSettings/teacherRole` is readable only by verified signed-in users (`isVerifiedUser()`) via `get` (no `list`) and writable only by an active teacher (`isTeacher()`), while strictly requiring `'kartavyapal251@gmail.com'` and the caller's own email to remain in `teacherEmails`.
+7. Course prices and live class prices are bounded numbers (`0` to `1,000,000`) with strict currency allowlists (`INR`, `USD`, `EUR`), and live class URLs strictly enforce `https://` to prevent script-scheme injection.
+8. Class 1–10 and Fresher assessments (`/assessments/{assessmentId}`) validate `gradeLevel`, `frequency` (`daily` | `class`), `passingScorePct` (1–100), and non-empty `questions` list; students cannot create, edit, or delete assessments.
 
 ## Dirty Dozen Adversarial Payloads (Expected: PERMISSION_DENIED)
 1. Student self-assigning `role: 'teacher'` in `/users/u2/private/profile`.
 2. Student self-assigning `role: 'teacher'` in `/studentDirectory/u2`.
-3. Non-teacher reading `/studentDirectory` list query.
-4. Teacher or other user reading `/users/u2/emailAccounts` (PII isolation breach).
-5. Unverified email user (`email_verified: false`) forging teacher email.
-6. Shadow update injecting `isAdmin: true` into `/users/u2/private/profile`.
-7. Creating an email account with invalid format or > 254 chars.
-8. Student attempting to create, update price on, or delete `/courses/{courseId}`, `/courseModules/{moduleId}`, or `/liveClasses/{classId}`.
-9. Student attempting to modify `/courseSettings/hiddenBuiltIns`.
-10. Injecting a negative price (`-10`) or unsupported `javascript:` `streamUrl` into `/liveClasses/{classId}`.
-11. Unbounded `hiddenIds` array (> 20) in `/courseSettings/hiddenBuiltIns`.
+3. Non-teacher writing to `/courseSettings/teacherRole` to hijack teacher permissions.
+4. Non-teacher reading `/studentDirectory` list query.
+5. Teacher or other user reading `/users/u2/emailAccounts` (PII isolation breach).
+6. Unverified email user (`email_verified: false`) forging teacher email.
+7. Shadow update injecting `isAdmin: true` into `/users/u2/private/profile`.
+8. Unauthenticated visitor attempting `get` on `/courseSettings/teacherRole` or `/assessments/a1`.
+9. Student attempting to create, update, or delete `/courses/{courseId}`, `/courseModules/{moduleId}`, `/liveClasses/{classId}`, or `/assessments/{assessmentId}`.
+10. Student attempting to modify `/courseSettings/hiddenBuiltIns`.
+11. Injecting an invalid `gradeLevel` (`class-99`), negative price (`-10`), or `javascript:` `streamUrl`.
 12. Client-forged timestamp on `createdAt` or `updatedAt`.
+

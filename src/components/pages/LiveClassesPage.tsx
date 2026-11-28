@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { User } from 'firebase/auth';
 import {
   Calendar,
@@ -14,13 +14,15 @@ import {
 import {
   CourseRecord,
   CurrencyCode,
+  formatGradeLevelLabel,
   formatPriceLabel,
+  GRADE_LEVEL_OPTIONS,
+  GradeLevel,
   LiveClassRecord,
   LiveClassStatus,
   SOLE_TEACHER_NAME,
 } from '../../types/course';
 import { buildAbsoluteAppUrl, buildAppPath } from '../../utils/urlRouting';
-import { StreamVideoPlayer } from '../StreamVideoPlayer';
 import { LiveBroadcastRoom } from '../LiveBroadcastRoom';
 
 interface LiveClassesPageProps {
@@ -28,7 +30,12 @@ interface LiveClassesPageProps {
   courses: CourseRecord[];
   selectedClassId: string;
   onSelectClass: (classId: string) => void;
+  selectedGrade: GradeLevel;
+  onChangeGrade: (grade: GradeLevel) => void;
+  gradeOptions?: typeof GRADE_LEVEL_OPTIONS;
+  showGradeTabs?: boolean;
   isTeacher: boolean;
+  activeTeacherName?: string;
   currentUser: User | null;
   viewerName: string;
   onOpenCreateLiveClass: () => void;
@@ -57,22 +64,17 @@ function formatScheduleLabel(raw: string): string {
   });
 }
 
-function isDirectVideoFileUrl(url: string): boolean {
-  const clean = url.split('?')[0].toLowerCase();
-  return (
-    clean.endsWith('.mp4') ||
-    clean.endsWith('.webm') ||
-    clean.endsWith('.mov') ||
-    clean.endsWith('.m3u8')
-  );
-}
-
 export const LiveClassesPage: React.FC<LiveClassesPageProps> = ({
   liveClasses,
   courses,
   selectedClassId,
   onSelectClass,
+  selectedGrade,
+  onChangeGrade,
+  gradeOptions = GRADE_LEVEL_OPTIONS,
+  showGradeTabs = true,
   isTeacher,
+  activeTeacherName = SOLE_TEACHER_NAME,
   currentUser,
   viewerName,
   onOpenCreateLiveClass,
@@ -86,8 +88,14 @@ export const LiveClassesPage: React.FC<LiveClassesPageProps> = ({
   const [savingPrice, setSavingPrice] = useState(false);
   const [copiedClassId, setCopiedClassId] = useState<string | null>(null);
 
+  const filteredLiveClasses = useMemo(() => {
+    if (selectedGrade === 'all') return liveClasses;
+    return liveClasses.filter((lc) => lc.gradeLevel === selectedGrade);
+  }, [liveClasses, selectedGrade]);
+
   const activeClass =
-    liveClasses.find((c) => c.classId === selectedClassId) || liveClasses[0];
+    filteredLiveClasses.find((c) => c.classId === selectedClassId) ||
+    filteredLiveClasses[0];
 
   const courseNameMap = new Map(courses.map((c) => [c.courseId, c.title]));
 
@@ -131,13 +139,17 @@ export const LiveClassesPage: React.FC<LiveClassesPageProps> = ({
         <div className="space-y-1.5 max-w-3xl">
           <div className="flex items-center gap-2 text-xs font-medium text-slate-500">
             <Radio className="w-3.5 h-3.5 text-red-600" aria-hidden="true" />
-            <span>Live Online Classroom · Teacher: {SOLE_TEACHER_NAME}</span>
+            <span>Live Online Classroom · Teacher: {activeTeacherName}</span>
           </div>
           <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
             Live Online Classes
           </h1>
           <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
-            Watch live online classes conducted by {SOLE_TEACHER_NAME}, view upcoming class schedules, and check class pricing.
+            {isTeacher
+              ? `Conduct Class 1 to Class 10 & Backup live online classes as ${activeTeacherName}, manage schedules, and answer student questions live.`
+              : showGradeTabs
+              ? `Watch Fresher, Intermediate & Professional backup live online classes conducted by ${activeTeacherName}, view schedules, and join interactive Q&A.`
+              : `Watch ${formatGradeLevelLabel(selectedGrade)} live online classes conducted by ${activeTeacherName}, view schedules, and join interactive Q&A.`}
           </p>
         </div>
 
@@ -153,65 +165,66 @@ export const LiveClassesPage: React.FC<LiveClassesPageProps> = ({
         )}
       </section>
 
+      {/* Class / Backup Live Filter */}
+      <section aria-label="Live Classes Scope" className="space-y-2">
+        <div className="flex items-center justify-between text-xs text-slate-500">
+          <span className="font-semibold text-slate-700">
+            {showGradeTabs && gradeOptions.length > 0
+              ? isTeacher
+                ? 'Filter Live Classes (Class 1–10 & Backup Levels)'
+                : 'Select Backup Level (Fresher, Intermediate, Professional)'
+              : `Live Classes for ${formatGradeLevelLabel(selectedGrade)}`}
+          </span>
+          <span className="font-mono tabular-nums">
+            {filteredLiveClasses.length} Matching Session{filteredLiveClasses.length === 1 ? '' : 's'}
+          </span>
+        </div>
+        {showGradeTabs && gradeOptions.length > 0 && (
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+            {gradeOptions.map((opt) => {
+              const active = selectedGrade === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => onChangeGrade(opt.value)}
+                  className={`px-3 py-1.5 text-xs font-semibold rounded-lg border whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                    active
+                      ? 'bg-sky-700 text-white border-sky-700'
+                      : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300 hover:bg-slate-50'
+                  }`}
+                >
+                  {opt.shortLabel}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
       {/* Active Live Class Theater */}
       {activeClass ? (
         <section
           aria-label="Live Class Theater"
           className="bg-white border border-slate-200 rounded-xl overflow-hidden"
         >
-          {activeClass.streamType === 'live_broadcast' ? (
-            <LiveBroadcastRoom
-              key={activeClass.classId}
-              classId={activeClass.classId}
-              classTitle={activeClass.title}
-              isTeacher={isTeacher}
-              currentUser={currentUser}
-              viewerName={viewerName}
-              onBroadcastStateChange={(live) => {
-                if (live && activeClass.status !== 'live') {
-                  onUpdateLiveClassStatus(activeClass.classId, 'live');
-                }
-              }}
-            />
-          ) : (
-            <div className="bg-slate-950 aspect-video w-full relative flex items-center justify-center">
-              {activeClass.streamType === 'external_stream' &&
-              activeClass.mediaKey ? (
-                <StreamVideoPlayer
-                  key={activeClass.classId}
-                  mediaKey={activeClass.mediaKey}
-                  title={activeClass.title}
-                  onProgressPercent={() => {}}
-                />
-              ) : activeClass.streamUrl ? (
-                isDirectVideoFileUrl(activeClass.streamUrl) ? (
-                  <video
-                    key={activeClass.classId}
-                    src={activeClass.streamUrl}
-                    controls
-                    autoPlay
-                    playsInline
-                    className="w-full h-full object-contain"
-                  >
-                    Your browser does not support live video playback.
-                  </video>
-                ) : (
-                  <iframe
-                    key={activeClass.classId}
-                    src={activeClass.streamUrl}
-                    title={activeClass.title}
-                    allow="camera; microphone; fullscreen; autoplay; encrypted-media; picture-in-picture"
-                    allowFullScreen
-                    className="w-full h-full border-0"
-                  />
-                )
-              ) : (
-                <div className="px-6 text-center text-sm text-slate-300">
-                  Live video feed will appear here when the session starts.
-                </div>
-              )}
-            </div>
-          )}
+          <LiveBroadcastRoom
+            key={activeClass.classId}
+            classId={activeClass.classId}
+            classTitle={activeClass.title}
+            streamType={activeClass.streamType}
+            mediaKey={activeClass.mediaKey}
+            streamUrl={activeClass.streamUrl}
+            isTeacher={isTeacher}
+            activeTeacherName={activeTeacherName}
+            currentUser={currentUser}
+            viewerName={viewerName}
+            onBroadcastStateChange={(live) => {
+              if (live && activeClass.status !== 'live') {
+                onUpdateLiveClassStatus(activeClass.classId, 'live');
+              }
+            }}
+          />
 
           <div className="p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div className="space-y-1.5">
@@ -228,6 +241,12 @@ export const LiveClassesPage: React.FC<LiveClassesPageProps> = ({
                     Ended · Replay
                   </span>
                 )}
+                <span className="text-slate-300" aria-hidden="true">
+                  ·
+                </span>
+                <span className="font-semibold text-sky-800">
+                  {formatGradeLevelLabel(activeClass.gradeLevel)}
+                </span>
                 <span className="text-slate-300" aria-hidden="true">
                   ·
                 </span>
@@ -305,12 +324,12 @@ export const LiveClassesPage: React.FC<LiveClassesPageProps> = ({
         <div className="bg-white border border-slate-200 rounded-xl p-10 text-center space-y-3">
           <Radio className="w-8 h-8 text-slate-400 mx-auto" aria-hidden="true" />
           <h2 className="font-display text-lg font-semibold text-slate-900">
-            No Live Online Classes Scheduled Yet
+            No Live Online Classes Scheduled for {formatGradeLevelLabel(selectedGrade)} Yet
           </h2>
           <p className="text-sm text-slate-600 max-w-md mx-auto">
             {isTeacher
               ? 'Click "Add Live Class" above to schedule or start a live online class and set its class price for students.'
-              : `${SOLE_TEACHER_NAME} has not published a live online class yet. Check back soon!`}
+              : `${activeTeacherName} has not published a live online class for ${formatGradeLevelLabel(selectedGrade)} yet. Check back soon!`}
           </p>
           {isTeacher && (
             <button
@@ -326,19 +345,21 @@ export const LiveClassesPage: React.FC<LiveClassesPageProps> = ({
       )}
 
       {/* Live Classes Schedule & Pricing Directory */}
-      {liveClasses.length > 0 && (
+      {filteredLiveClasses.length > 0 && (
         <section className="space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="font-display text-lg font-semibold text-slate-900">
-              All Live Online Classes
+              {selectedGrade === 'all'
+                ? 'All Live Online Classes'
+                : `${formatGradeLevelLabel(selectedGrade)} Live Online Classes`}
             </h2>
             <span className="font-mono text-xs text-slate-500 tabular-nums">
-              {liveClasses.length} Session{liveClasses.length === 1 ? '' : 's'}
+              {filteredLiveClasses.length} Session{filteredLiveClasses.length === 1 ? '' : 's'}
             </span>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-            {liveClasses.map((item) => {
+            {filteredLiveClasses.map((item) => {
               const isSelected = activeClass?.classId === item.classId;
               const linkedCourseTitle = item.courseId
                 ? courseNameMap.get(item.courseId)
@@ -356,20 +377,28 @@ export const LiveClassesPage: React.FC<LiveClassesPageProps> = ({
                 >
                   <div className="space-y-2.5">
                     <div className="flex items-center justify-between gap-2 text-xs">
-                      {item.status === 'live' ? (
-                        <span className="inline-flex items-center gap-1.5 font-semibold text-red-700">
-                          <span className="w-2 h-2 rounded-full bg-red-600 animate-pulse" />
-                          <span>LIVE NOW</span>
+                      <div className="flex items-center gap-1.5">
+                        {item.status === 'live' ? (
+                          <span className="inline-flex items-center gap-1.5 font-semibold text-red-700">
+                            <span className="w-2 h-2 rounded-full bg-red-600 animate-pulse" />
+                            <span>LIVE NOW</span>
+                          </span>
+                        ) : item.status === 'scheduled' ? (
+                          <span className="font-semibold text-sky-800">
+                            Scheduled
+                          </span>
+                        ) : (
+                          <span className="font-semibold text-slate-500">
+                            Ended
+                          </span>
+                        )}
+                        <span className="text-slate-300" aria-hidden="true">
+                          ·
                         </span>
-                      ) : item.status === 'scheduled' ? (
-                        <span className="font-semibold text-sky-800">
-                          Scheduled
+                        <span className="font-medium text-sky-800">
+                          {formatGradeLevelLabel(item.gradeLevel)}
                         </span>
-                      ) : (
-                        <span className="font-semibold text-slate-500">
-                          Ended
-                        </span>
-                      )}
+                      </div>
 
                       <span className="font-mono font-bold text-slate-900 tabular-nums">
                         {formatPriceLabel(item.price, item.currency)}

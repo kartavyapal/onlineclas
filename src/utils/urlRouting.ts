@@ -24,32 +24,37 @@ export function parseAppLocation(
   const segments = cleanPath.split('/').filter(Boolean).map(decodeURIComponent);
 
   if (segments.length > 0) {
-    const head = segments[0] as AppPage;
+    const cleanSegments =
+      segments[0].toLowerCase() === 'gyana-pulse' ? segments.slice(1) : segments;
+    if (cleanSegments.length === 0) {
+      return { page: 'courses' };
+    }
+    const head = cleanSegments[0] as AppPage;
     if (VALID_PAGES.includes(head)) {
       if (head === 'live') {
         return {
           page: 'live',
-          liveClassId: segments[1] || undefined,
+          liveClassId: cleanSegments[1] || undefined,
         };
       }
       if (head === 'classroom') {
         return {
           page: 'classroom',
-          courseId: segments[1] || undefined,
-          lessonId: segments[2] || undefined,
+          courseId: cleanSegments[1] || undefined,
+          lessonId: cleanSegments[2] || undefined,
         };
       }
       if (head === 'completion') {
         return {
           page: 'completion',
-          courseId: segments[1] || undefined,
+          courseId: cleanSegments[1] || undefined,
         };
       }
-      if (head === 'courses' && segments[1]) {
+      if (head === 'courses' && cleanSegments[1]) {
         return {
           page: 'classroom',
-          courseId: segments[1],
-          lessonId: segments[2] || undefined,
+          courseId: cleanSegments[1],
+          lessonId: cleanSegments[2] || undefined,
         };
       }
       return { page: head };
@@ -112,8 +117,21 @@ export function buildAppPath(params: {
   }
 }
 
+export function getPublicShareOrigin(): string {
+  if (typeof window === 'undefined') return '';
+  const { protocol, host } = window.location;
+  if (host.startsWith('ais-dev-')) {
+    return `${protocol}//ais-pre-${host.slice('ais-dev-'.length)}`;
+  }
+  return window.location.origin;
+}
+
 export function buildAbsoluteAppUrl(path: string): string {
   if (typeof window === 'undefined') return path;
   const normalized = path.startsWith('/') ? path : `/${path}`;
-  return `${window.location.origin}${normalized}`;
+  return `${getPublicShareOrigin()}${normalized}`;
+}
+
+export function getBrandedHomeUrl(): string {
+  return buildAbsoluteAppUrl('/gyana-pulse');
 }

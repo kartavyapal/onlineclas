@@ -330,7 +330,7 @@ export const StreamVideoPlayer: React.FC<StreamVideoPlayerProps> = ({
         </div>
       )}
 
-      {/* Custom LuminaCourse Control Bar */}
+      {/* Custom Gyana Pulse Control Bar */}
       <div className="absolute inset-x-0 bottom-0 z-30 bg-gradient-to-t from-slate-950 via-slate-950/90 to-transparent px-4 py-3 flex items-center gap-3 text-white">
         <button
           type="button"

@@ -8,23 +8,43 @@ import {
   ArrowUpRight,
 } from 'lucide-react';
 import {
+  ClassAssessmentRecord,
   CourseLesson,
   CourseRecord,
+  GradeLevel,
   SOLE_TEACHER_NAME,
+  STUDENT_CLASS_OPTIONS,
   UserRole,
 } from '../types/course';
 import { ACADEMY_SEAL_PATH } from '../data/initialCourse';
+import { AssessmentResultRecord } from '../data/achievementBadges';
+import { CourseAssessmentCard } from './CourseAssessmentCard';
+import { DailyAndClassAssessmentsPanel } from './DailyAndClassAssessmentsPanel';
 
 interface CompletionGateSectionProps {
   courseTitle: string;
   courseTrack: string;
+  activeCourse: CourseRecord;
   courses: CourseRecord[];
   activeCourseId: string;
   onSelectCourse: (courseId: string) => void;
   lessons: CourseLesson[];
+  allLessons: CourseLesson[];
   watchedPercentMap: Record<string, number>;
+  assessmentResults: Record<string, AssessmentResultRecord>;
+  getCourseStats: (courseId: string) => { total: number; completed: number };
+  onSubmitAssessment: (result: AssessmentResultRecord) => Promise<void>;
+  onOpenProfileBadges: () => void;
   defaultStudentName?: string;
   userRole?: UserRole;
+  isTeacher: boolean;
+  selectedGrade: GradeLevel;
+  onChangeGrade: (grade: GradeLevel) => void;
+  gradeOptions?: typeof STUDENT_CLASS_OPTIONS;
+  showGradeSelector?: boolean;
+  teacherAssessments: ClassAssessmentRecord[];
+  onOpenCreateAssessment?: () => void;
+  activeTeacherName?: string;
   currentProfession?: string;
   previousProfession?: string;
   onOpenLesson: (lessonId: string) => void;
@@ -34,13 +54,27 @@ interface CompletionGateSectionProps {
 export const CompletionGateSection: React.FC<CompletionGateSectionProps> = ({
   courseTitle,
   courseTrack,
+  activeCourse,
   courses,
   activeCourseId,
   onSelectCourse,
   lessons,
+  allLessons,
   watchedPercentMap,
+  assessmentResults,
+  getCourseStats,
+  onSubmitAssessment,
+  onOpenProfileBadges,
   defaultStudentName,
   userRole = 'student',
+  isTeacher,
+  selectedGrade,
+  onChangeGrade,
+  gradeOptions = STUDENT_CLASS_OPTIONS,
+  showGradeSelector = true,
+  teacherAssessments,
+  onOpenCreateAssessment,
+  activeTeacherName = SOLE_TEACHER_NAME,
   currentProfession = 'Student',
   previousProfession = 'Fresher / None',
   onOpenLesson,
@@ -116,6 +150,19 @@ export const CompletionGateSection: React.FC<CompletionGateSectionProps> = ({
         </div>
       </div>
 
+      {/* Class 1-10 & Backup Daily Basis & Subject Assessments */}
+      <DailyAndClassAssessmentsPanel
+        selectedGrade={selectedGrade}
+        onChangeGrade={onChangeGrade}
+        gradeOptions={gradeOptions}
+        showGradeSelector={showGradeSelector}
+        teacherAssessments={teacherAssessments}
+        assessmentResults={assessmentResults}
+        isTeacher={isTeacher}
+        onSubmitAssessmentResult={onSubmitAssessment}
+        onOpenCreateAssessment={onOpenCreateAssessment}
+      />
+
       {/* Tabular Ledger */}
       <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto no-print">
         <table className="w-full text-left border-collapse text-sm">
@@ -185,6 +232,21 @@ export const CompletionGateSection: React.FC<CompletionGateSectionProps> = ({
         </table>
       </div>
 
+      {/* Course Mastery Assessment for Achievement Badges (Students Only) */}
+      {userRole !== 'teacher' && (
+        <CourseAssessmentCard
+          course={activeCourse}
+          lessons={lessons}
+          allLessons={allLessons}
+          existingResult={assessmentResults[activeCourse.courseId]}
+          allResults={assessmentResults}
+          courses={courses}
+          getCourseStats={getCourseStats}
+          onSubmitAssessment={onSubmitAssessment}
+          onOpenProfileBadges={onOpenProfileBadges}
+        />
+      )}
+
       {/* Printable Certificate Section */}
       <div className="bg-white border border-slate-300 rounded-xl p-8 sm:p-10 space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-slate-200 no-print">
@@ -228,7 +290,7 @@ export const CompletionGateSection: React.FC<CompletionGateSectionProps> = ({
             {!sealBroken ? (
               <img
                 src={ACADEMY_SEAL_PATH}
-                alt="LuminaCourse Academic Seal"
+                alt="Gyana Pulse Academic Seal"
                 referrerPolicy="no-referrer"
                 onError={() => setSealBroken(true)}
                 className="w-full h-full object-cover"
@@ -239,7 +301,7 @@ export const CompletionGateSection: React.FC<CompletionGateSectionProps> = ({
           </div>
           <div className="space-y-1">
             <p className="text-xs font-mono text-slate-500">
-              LuminaCourse Completion Transcript
+              Gyana Pulse Completion Transcript
             </p>
             <h3 className="font-display text-2xl sm:text-3xl font-bold text-slate-900">
               Certificate of Completion
@@ -256,7 +318,7 @@ export const CompletionGateSection: React.FC<CompletionGateSectionProps> = ({
             For participating in <strong className="font-semibold text-slate-800">{courseTitle}</strong> ({courseTrack}) — {completedLessons.length} of {lessons.length} modules completed.
           </p>
           <div className="pt-4 flex flex-wrap items-center justify-center gap-6 text-xs font-mono text-slate-500 tabular-nums">
-            <span>Course Teacher: {SOLE_TEACHER_NAME}</span>
+            <span>Course Teacher: {activeTeacherName}</span>
             <span aria-hidden="true">·</span>
             <span>Modules Completed: {completedLessons.length}/{lessons.length}</span>
             <span aria-hidden="true">·</span>

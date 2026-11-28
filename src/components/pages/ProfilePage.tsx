@@ -1,21 +1,41 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  Award,
   Briefcase,
   CheckCircle2,
+  Gift,
   History,
+  Lock,
   LogIn,
   LogOut,
   Mail,
   Plus,
   ShieldCheck,
+  Sparkles,
   Trash2,
 } from 'lucide-react';
 import {
+  BACKUP_LEVEL_OPTIONS,
+  ClaimedFreeCourseReward,
+  CLASS_ONLY_OPTIONS,
+  CourseLesson,
+  CourseRecord,
   EmailAccountRecord,
+  formatGradeLevelLabel,
+  formatLearningGoalLabel,
+  formatPriceLabel,
+  GRADE_LEVEL_OPTIONS,
+  GradeLevel,
+  LearningGoal,
   SOLE_TEACHER_NAME,
   UserProfileData,
 } from '../../types/course';
+import {
+  AssessmentResultRecord,
+  evaluateUserBadges,
+  FREE_COURSE_ACHIEVEMENT_TARGET,
+} from '../../data/achievementBadges';
 
 interface ProfilePageProps {
   profile: UserProfileData;
@@ -23,12 +43,23 @@ interface ProfilePageProps {
   isSignedIn: boolean;
   authReady: boolean;
   authBusy: boolean;
+  activeTeacherName?: string;
+  assessmentResults: Record<string, AssessmentResultRecord>;
+  courses: CourseRecord[];
+  allLessons: CourseLesson[];
+  getCourseStats: (courseId: string) => { total: number; completed: number };
+  claimedFreeCourse: ClaimedFreeCourseReward | null;
+  onClaimFreeCourse: (course: CourseRecord) => Promise<void>;
+  onOpenCourse: (courseId: string) => void;
+  onOpenAssessment: () => void;
   onSignIn: () => Promise<void>;
   onSignOut: () => Promise<void>;
   onSaveProfile: (updates: {
     displayName: string;
     currentProfession: string;
     previousProfession: string;
+    gradeLevel: GradeLevel;
+    learningGoal?: LearningGoal;
   }) => Promise<void>;
   onAddEmail: (
     email: string,
@@ -61,6 +92,15 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
   isSignedIn,
   authReady,
   authBusy,
+  activeTeacherName = SOLE_TEACHER_NAME,
+  assessmentResults,
+  courses,
+  allLessons,
+  getCourseStats,
+  claimedFreeCourse,
+  onClaimFreeCourse,
+  onOpenCourse,
+  onOpenAssessment,
   onSignIn,
   onSignOut,
   onSaveProfile,
@@ -75,17 +115,38 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
   const [previousProfession, setPreviousProfession] = useState(
     profile.previousProfession
   );
+  const [gradeLevel, setGradeLevel] = useState<GradeLevel>(
+    profile.gradeLevel || (profile.role === 'teacher' ? 'all' : 'class-10')
+  );
+  const [learningGoal, setLearningGoal] = useState<LearningGoal>(
+    profile.learningGoal || 'studying_in_class'
+  );
   const [newEmail, setNewEmail] = useState('');
   const [newLabel, setNewLabel] = useState('Work');
   const [savingProfile, setSavingProfile] = useState(false);
   const [addingEmail, setAddingEmail] = useState(false);
+  const [claimingCourseId, setClaimingCourseId] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const badgeSummary = useMemo(
+    () => evaluateUserBadges(assessmentResults, courses, getCourseStats, allLessons),
+    [assessmentResults, courses, getCourseStats, allLessons]
+  );
+
+  const pricedCourses = useMemo(
+    () => courses.filter((c) => c.price > 0),
+    [courses]
+  );
 
   useEffect(() => {
     setDisplayName(profile.displayName);
     setCurrentProfession(profile.currentProfession);
     setPreviousProfession(profile.previousProfession);
+    setGradeLevel(
+      profile.gradeLevel || (profile.role === 'teacher' ? 'all' : 'class-10')
+    );
+    setLearningGoal(profile.learningGoal || 'studying_in_class');
   }, [profile]);
 
   const handleProfileSubmit = async (e: React.FormEvent) => {
@@ -108,8 +169,10 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
         displayName: displayName.trim(),
         currentProfession: currentProfession.trim(),
         previousProfession: previousProfession.trim(),
+        gradeLevel,
+        ...(profile.role !== 'teacher' ? { learningGoal } : {}),
       });
-      setStatusMessage('Role & profession details saved.');
+      setStatusMessage('Role, class level & profession details saved.');
     } catch (err) {
       setErrorMessage(
         err instanceof Error ? err.message : 'Unable to save profile details.'
@@ -159,10 +222,10 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-slate-200">
         <div className="space-y-1">
           <p className="text-xs font-medium text-slate-500">
-            Sole Course Teacher: {SOLE_TEACHER_NAME} · All other learners hold Student role
+            Active Course Teacher: {activeTeacherName} · All other learners hold Student role
           </p>
           <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900">
-            Account, Role, Professions &amp; Email IDs
+            Account, Badges, Professions &amp; Email IDs
           </h1>
         </div>
 
@@ -216,16 +279,225 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
           <p className="font-semibold text-slate-900">
             Assigned Role:{' '}
             {profile.role === 'teacher'
-              ? `Teacher (${SOLE_TEACHER_NAME})`
+              ? `Teacher (${profile.displayName || activeTeacherName})`
               : 'Student'}
+            {' · '}
+            Enrolled Class: {formatGradeLevelLabel(profile.gradeLevel)}
+            {profile.role !== 'teacher' && (
+              <>
+                {' · '}
+                Path: {formatLearningGoalLabel(profile.learningGoal)}
+              </>
+            )}
           </p>
           <p className="text-xs text-slate-600 leading-relaxed">
             {profile.role === 'teacher'
-              ? 'You are authenticated as the sole designated Teacher for LuminaCourse. You can upload courses, add lecture videos, and delete modules.'
-              : `Course policy restricts Teacher permissions strictly to ${SOLE_TEACHER_NAME}. Your account role is Student.`}
+              ? 'You hold active Teacher permissions on Gyana Pulse. You can upload courses, add lecture videos, set prices, publish assessments, host live classes, and appoint additional Teachers.'
+              : `Course management permissions belong to ${activeTeacherName} and appointed Teachers. Your account role is Student.`}
           </p>
         </div>
       </div>
+
+      {/* Achievement Badges & 5-Achievement Free Paid Course Reward (Students Only) */}
+      {profile.role !== 'teacher' && (
+        <section
+          aria-label="Achievement Badges and Free Course Reward"
+          className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6 space-y-5"
+        >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200">
+          <div className="space-y-1">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-sky-800">
+              <Award className="w-4 h-4" aria-hidden="true" />
+              <span>
+                Achievement Badges ({badgeSummary.unlockedCount}/{badgeSummary.totalCount} Unlocked)
+              </span>
+            </div>
+            <h2 className="font-display text-lg font-semibold text-slate-900">
+              Your Earned Achievement Badges &amp; Free Course Reward
+            </h2>
+            <p className="text-xs text-slate-600">
+              Earn at least {FREE_COURSE_ACHIEVEMENT_TARGET} achievements (from completing modules, saving notes, and passing assessments with 80%–100%) to unlock any 1 paid course FREE!
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={onOpenAssessment}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-sky-700 hover:bg-sky-800 rounded-lg transition-colors cursor-pointer shrink-0 min-h-[38px]"
+          >
+            <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Take Course Assessment</span>
+          </button>
+        </div>
+
+        {/* Free Paid Course Reward Box */}
+        <div
+          className={`p-4 sm:p-5 rounded-xl border space-y-3 ${
+            claimedFreeCourse
+              ? 'bg-emerald-50/70 border-emerald-200'
+              : badgeSummary.eligibleForFreeCourse
+              ? 'bg-amber-50/70 border-amber-200'
+              : 'bg-slate-50 border-slate-200'
+          }`}
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              <Gift
+                className={`w-5 h-5 shrink-0 mt-0.5 ${
+                  claimedFreeCourse
+                    ? 'text-emerald-700'
+                    : badgeSummary.eligibleForFreeCourse
+                    ? 'text-amber-700'
+                    : 'text-slate-600'
+                }`}
+                aria-hidden="true"
+              />
+              <div className="space-y-0.5">
+                <p className="text-sm font-semibold text-slate-900">
+                  {claimedFreeCourse
+                    ? `Free Paid Course Claimed: ${claimedFreeCourse.courseTitle}`
+                    : badgeSummary.eligibleForFreeCourse
+                    ? 'Reward Unlocked! Choose 1 Paid Course for FREE'
+                    : `Free Paid Course Progress: ${badgeSummary.unlockedCount}/${FREE_COURSE_ACHIEVEMENT_TARGET} Achievements`}
+                </p>
+                <p className="text-xs text-slate-600">
+                  {claimedFreeCourse
+                    ? `Original Price ${formatPriceLabel(
+                        claimedFreeCourse.originalPrice,
+                        claimedFreeCourse.currency
+                      )} → FREE via your 5+ Achievement Badges.`
+                    : badgeSummary.eligibleForFreeCourse
+                    ? 'You scored 5+ achievements! Pick any priced course below to unlock it completely free.'
+                    : `Score ${
+                        FREE_COURSE_ACHIEVEMENT_TARGET - badgeSummary.unlockedCount
+                      } more achievement badge(s) to unlock any 1 paid course completely free.`}
+                </p>
+              </div>
+            </div>
+
+            {claimedFreeCourse && (
+              <button
+                type="button"
+                onClick={() => onOpenCourse(claimedFreeCourse.courseId)}
+                className="px-3.5 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg cursor-pointer shrink-0"
+              >
+                Open Free Course
+              </button>
+            )}
+          </div>
+
+          {!claimedFreeCourse && (
+            <div className="space-y-2">
+              <div className="h-2 w-full bg-slate-200 rounded-full overflow-hidden">
+                <div
+                  className={`h-full transition-all duration-300 ${
+                    badgeSummary.eligibleForFreeCourse
+                      ? 'bg-emerald-600'
+                      : 'bg-sky-700'
+                  }`}
+                  style={{
+                    width: `${Math.min(
+                      100,
+                      Math.round(
+                        (badgeSummary.unlockedCount / FREE_COURSE_ACHIEVEMENT_TARGET) * 100
+                      )
+                    )}%`,
+                  }}
+                />
+              </div>
+
+              {badgeSummary.eligibleForFreeCourse && (
+                <div className="pt-1">
+                  {pricedCourses.length === 0 ? (
+                    <p className="text-xs text-slate-600">
+                      Your 1-Free-Paid-Course voucher is ready! Whenever a priced course is published in Courses, you can claim it for free.
+                    </p>
+                  ) : (
+                    <div className="flex flex-wrap gap-2">
+                      {pricedCourses.map((course) => (
+                        <button
+                          key={course.courseId}
+                          type="button"
+                          disabled={claimingCourseId === course.courseId}
+                          onClick={async () => {
+                            setClaimingCourseId(course.courseId);
+                            try {
+                              await onClaimFreeCourse(course);
+                              setStatusMessage(
+                                `Claimed "${course.title}" (${formatPriceLabel(
+                                  course.price,
+                                  course.currency
+                                )}) for FREE!`
+                              );
+                            } finally {
+                              setClaimingCourseId(null);
+                            }
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-sky-700 hover:bg-sky-800 disabled:bg-slate-400 rounded-lg cursor-pointer"
+                        >
+                          <Gift className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>
+                            {claimingCourseId === course.courseId
+                              ? 'Claiming...'
+                              : `Claim "${course.title}" Free (Was ${formatPriceLabel(
+                                  course.price,
+                                  course.currency
+                                )})`}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* 6 Generated Badge Cards */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
+          {badgeSummary.badges.map((badge) => (
+            <div
+              key={badge.id}
+              className={`border rounded-xl p-4 flex flex-col items-center text-center space-y-2.5 transition-all ${
+                badge.unlocked
+                  ? 'bg-white border-sky-200 shadow-xs'
+                  : 'bg-slate-50 border-slate-200 opacity-65 grayscale'
+              }`}
+            >
+              <img
+                src={badge.imageUrl}
+                alt={badge.title}
+                referrerPolicy="no-referrer"
+                className="w-20 h-20 rounded-xl object-contain bg-white border border-slate-100"
+              />
+              <div className="space-y-1">
+                <h3 className="text-sm font-semibold text-slate-900">
+                  {badge.title}
+                </h3>
+                <p className="text-[11px] font-medium text-slate-500">
+                  {badge.requirement}
+                </p>
+              </div>
+              {badge.unlocked ? (
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-md">
+                  <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+                  <span>
+                    Unlocked
+                    {badge.earnedCourseTitle ? ` · ${badge.earnedCourseTitle}` : ''}
+                  </span>
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 bg-slate-100 px-2.5 py-0.5 rounded-md">
+                  <Lock className="w-3 h-3" aria-hidden="true" />
+                  <span>Locked</span>
+                </span>
+              )}
+            </div>
+          ))}
+        </div>
+      </section>
+      )}
 
       {/* Profession & Background Form */}
       <form
@@ -236,21 +508,93 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
           Profession &amp; Background
         </h2>
 
-        <div>
-          <label
-            htmlFor="prof-display-name"
-            className="block text-xs font-semibold text-slate-700 mb-1"
-          >
-            Full Name
-          </label>
-          <input
-            id="prof-display-name"
-            type="text"
-            maxLength={120}
-            value={displayName}
-            onChange={(e) => setDisplayName(e.target.value)}
-            className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-600"
-          />
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label
+              htmlFor="prof-display-name"
+              className="block text-xs font-semibold text-slate-700 mb-1"
+            >
+              Full Name
+            </label>
+            <input
+              id="prof-display-name"
+              type="text"
+              maxLength={120}
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+              className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-600"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="prof-grade-level"
+              className="block text-xs font-semibold text-slate-700 mb-1"
+            >
+              {profile.role === 'teacher'
+                ? 'Class / Level Scope'
+                : learningGoal === 'backup'
+                ? 'Backup Experience Level (Fresher / Intermediate / Professional)'
+                : 'Enrolled Class Level (Class 1–10)'}
+            </label>
+            <select
+              id="prof-grade-level"
+              value={gradeLevel}
+              onChange={(e) => setGradeLevel(e.target.value as GradeLevel)}
+              className="w-full px-3.5 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-600"
+            >
+              {(profile.role === 'teacher'
+                ? GRADE_LEVEL_OPTIONS
+                : learningGoal === 'backup'
+                ? BACKUP_LEVEL_OPTIONS
+                : CLASS_ONLY_OPTIONS
+              ).map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {profile.role !== 'teacher' && (
+            <div className="sm:col-span-2">
+              <label
+                htmlFor="prof-learning-goal"
+                className="block text-xs font-semibold text-slate-700 mb-1"
+              >
+                Learning Path (Studying in Class or Learn Backup)
+              </label>
+              <select
+                id="prof-learning-goal"
+                value={learningGoal}
+                onChange={(e) => {
+                  const nextGoal = e.target.value as LearningGoal;
+                  setLearningGoal(nextGoal);
+                  if (
+                    nextGoal === 'backup' &&
+                    gradeLevel !== 'fresher' &&
+                    gradeLevel !== 'intermediate' &&
+                    gradeLevel !== 'professional'
+                  ) {
+                    setGradeLevel('fresher');
+                  } else if (
+                    nextGoal === 'studying_in_class' &&
+                    !gradeLevel.startsWith('class-')
+                  ) {
+                    setGradeLevel('class-10');
+                  }
+                }}
+                className="w-full px-3.5 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-600"
+              >
+                <option value="studying_in_class">
+                  Studying in Class (Class 1–10 Full Syllabus &amp; Daily Tests)
+                </option>
+                <option value="backup">
+                  I Want to Learn Backup (Fresher, Intermediate or Professional)
+                </option>
+              </select>
+            </div>
+          )}
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">

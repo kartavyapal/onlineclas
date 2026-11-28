@@ -1,12 +1,12 @@
 import 'dotenv/config';
-import express, { Request, Response, NextFunction } from 'express';
+import express, { type Request, type Response, type NextFunction } from 'express';
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import multer from 'multer';
 import { fileURLToPath } from 'url';
-import { GoogleGenAI, GenerateContentResponse } from '@google/genai';
+import { GoogleGenAI, type GenerateContentResponse } from '@google/genai';
 import { WebSocket, WebSocketServer } from 'ws';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -42,14 +42,79 @@ function getGeminiClient(): GoogleGenAI | null {
   });
 }
 
-function getFirebaseWebApiKey(): string {
+interface FirebaseAppletConfig {
+  projectId: string;
+  apiKey: string;
+  firestoreDatabaseId: string;
+}
+
+function getFirebaseAppletConfig(): FirebaseAppletConfig {
   try {
     const configPath = path.resolve(__dirname, 'firebase-applet-config.json');
     const raw = fs.readFileSync(configPath, 'utf-8');
-    const parsed = JSON.parse(raw) as { apiKey?: string };
-    return parsed.apiKey || '';
+    const parsed = JSON.parse(raw) as Partial<FirebaseAppletConfig>;
+    return {
+      projectId: parsed.projectId || '',
+      apiKey: parsed.apiKey || '',
+      firestoreDatabaseId: parsed.firestoreDatabaseId || '(default)',
+    };
   } catch {
-    return '';
+    return { projectId: '', apiKey: '', firestoreDatabaseId: '(default)' };
+  }
+}
+
+async function fetchActiveTeacherFromFirestore(
+  idToken: string,
+  config: FirebaseAppletConfig
+): Promise<{
+  teacherEmail: string;
+  teacherName: string;
+  teacherEmails: string[];
+}> {
+  const fallback = {
+    teacherEmail: SOLE_TEACHER_EMAIL,
+    teacherName: 'Kartavya Pal',
+    teacherEmails: [SOLE_TEACHER_EMAIL],
+  };
+  if (!config.projectId) return fallback;
+
+  try {
+    const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+      config.projectId
+    )}/databases/${encodeURIComponent(
+      config.firestoreDatabaseId
+    )}/documents/courseSettings/teacherRole`;
+    const res = await fetch(url, {
+      headers: { Authorization: `Bearer ${idToken}` },
+    });
+    if (res.status === 404 || !res.ok) {
+      return fallback;
+    }
+    const docData = (await res.json()) as {
+      fields?: {
+        teacherEmail?: { stringValue?: string };
+        teacherName?: { stringValue?: string };
+        teacherEmails?: {
+          arrayValue?: { values?: Array<{ stringValue?: string }> };
+        };
+      };
+    };
+    const emailsSet = new Set<string>([SOLE_TEACHER_EMAIL]);
+    const listValues = docData.fields?.teacherEmails?.arrayValue?.values || [];
+    for (const item of listValues) {
+      const cleaned = (item.stringValue || '').trim().toLowerCase();
+      if (cleaned && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleaned)) {
+        emailsSet.add(cleaned);
+      }
+    }
+    const name = (docData.fields?.teacherName?.stringValue || '').trim();
+    return {
+      teacherEmail: SOLE_TEACHER_EMAIL,
+      teacherName: name || 'Kartavya Pal',
+      teacherEmails: Array.from(emailsSet),
+    };
+  } catch {
+    return fallback;
   }
 }
 
@@ -59,8 +124,8 @@ async function verifyTeacherIdToken(
   if (!token) {
     return { ok: false, status: 401, error: 'Authentication required.' };
   }
-  const apiKey = getFirebaseWebApiKey();
-  if (!apiKey) {
+  const fbConfig = getFirebaseAppletConfig();
+  if (!fbConfig.apiKey) {
     return {
       ok: false,
       status: 500,
@@ -69,7 +134,7 @@ async function verifyTeacherIdToken(
   }
   try {
     const verifyRes = await fetch(
-      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
+      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(fbConfig.apiKey)}`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -87,18 +152,28 @@ async function verifyTeacherIdToken(
       }>;
     };
     const user = payload.users?.[0];
-    if (
-      !user ||
-      (user.email || '').toLowerCase() !== SOLE_TEACHER_EMAIL ||
-      user.emailVerified !== true
-    ) {
+    if (!user || user.emailVerified !== true || !user.email) {
       return {
         ok: false,
         status: 403,
-        error: `Only the designated course teacher (${SOLE_TEACHER_EMAIL}) can publish or broadcast live classes.`,
+        error: 'Verified Google sign-in is required for teacher actions.',
       };
     }
-    return { ok: true, status: 200, name: user.displayName || 'Kartavya Pal' };
+
+    const activeTeacher = await fetchActiveTeacherFromFirestore(token, fbConfig);
+    const normalizedEmail = user.email.trim().toLowerCase();
+    if (!activeTeacher.teacherEmails.includes(normalizedEmail)) {
+      return {
+        ok: false,
+        status: 403,
+        error: 'Only an active course teacher can perform this action.',
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      name: user.displayName || activeTeacher.teacherName || 'Course Teacher',
+    };
   } catch {
     return {
       ok: false,
@@ -465,6 +540,7 @@ interface LiveRoomState {
   roomId: string;
   hostClientId: string | null;
   isHostLive: boolean;
+  chatEnabled: boolean;
   hostName: string;
   clients: Map<string, LiveRoomClient>;
   chatHistory: LiveChatMessage[];
@@ -479,6 +555,7 @@ function getOrCreateRoom(roomId: string): LiveRoomState {
       roomId,
       hostClientId: null,
       isHostLive: false,
+      chatEnabled: true,
       hostName: 'Kartavya Pal',
       clients: new Map(),
       chatHistory: [],
@@ -575,11 +652,19 @@ function setupLiveWebSocket(server: http.Server) {
           (typeof msg.name === 'string' ? msg.name.trim() : '').slice(0, 80) ||
           'Student';
 
+        let joinedRole: 'teacher' | 'student' = 'student';
+        if (typeof msg.idToken === 'string' && msg.idToken.trim()) {
+          const authCheck = await verifyTeacherIdToken(msg.idToken.trim());
+          if (authCheck.ok) {
+            joinedRole = 'teacher';
+          }
+        }
+
         room.clients.set(clientId, {
           clientId,
           ws,
           name: displayName,
-          role: 'student',
+          role: joinedRole,
         });
 
         sendWsJson(ws, {
@@ -587,6 +672,7 @@ function setupLiveWebSocket(server: http.Server) {
           clientId,
           roomId: rawRoomId,
           isHostLive: room.isHostLive,
+          chatEnabled: room.chatEnabled,
           hostName: room.hostName,
           viewerCount: getStudentCount(room),
           chatHistory: room.chatHistory,
@@ -709,13 +795,47 @@ function setupLiveWebSocket(server: http.Server) {
         return;
       }
 
+      if (type === 'chat:toggle') {
+        let allowed = client.role === 'teacher' || room.hostClientId === clientId;
+        if (!allowed && typeof msg.idToken === 'string' && msg.idToken.trim()) {
+          const authCheck = await verifyTeacherIdToken(msg.idToken.trim());
+          if (authCheck.ok) {
+            client.role = 'teacher';
+            allowed = true;
+          }
+        }
+        if (!allowed) {
+          sendWsJson(ws, {
+            type: 'room:error',
+            error: 'Only the course teacher can enable or pause live chat.',
+          });
+          return;
+        }
+        room.chatEnabled =
+          typeof msg.enabled === 'boolean' ? msg.enabled : !room.chatEnabled;
+        broadcastToRoom(room, {
+          type: 'chat:status',
+          chatEnabled: room.chatEnabled,
+        });
+        return;
+      }
+
       if (type === 'chat:send') {
+        const isTeacherClient =
+          client.role === 'teacher' || room.hostClientId === clientId;
+        if (!room.chatEnabled && !isTeacherClient) {
+          sendWsJson(ws, {
+            type: 'room:error',
+            error: 'Live chat is currently paused by the teacher.',
+          });
+          return;
+        }
         const text = (typeof msg.text === 'string' ? msg.text.trim() : '').slice(0, 500);
         if (!text) return;
         const chatMsg: LiveChatMessage = {
           id: `msg_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`,
           senderName: client.name,
-          senderRole: room.hostClientId === clientId ? 'teacher' : 'student',
+          senderRole: isTeacherClient ? 'teacher' : 'student',
           text,
           timestamp: new Date().toISOString(),
         };
@@ -752,7 +872,7 @@ async function startServer() {
   }
 
   server.listen(PORT, '0.0.0.0', () => {
-    console.log(`LuminaCourse server running at http://localhost:${PORT}`);
+    console.log(`Gyana Pulse server running at http://localhost:${PORT}`);
   });
 }
 

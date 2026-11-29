@@ -35,6 +35,7 @@ import {
 import { buildAbsoluteAppUrl, buildAppPath } from '../../utils/urlRouting';
 import { FREE_COURSE_ACHIEVEMENT_TARGET } from '../../data/achievementBadges';
 import { formatUnlockNumberDisplay } from '../../utils/badgeUnlockCode';
+import { getAutoUpdatedSyllabusMeta } from '../../data/classCurriculum';
 
 interface CoursesPageProps {
   courses: CourseRecord[];
@@ -120,6 +121,11 @@ export const CoursesPage: React.FC<CoursesPageProps> = ({
     return courses.filter((c) => c.gradeLevel === selectedGrade);
   }, [courses, selectedGrade]);
 
+  const autoSyllabusMeta = useMemo(
+    () => getAutoUpdatedSyllabusMeta(selectedGrade),
+    [selectedGrade]
+  );
+
   const activeCourseInFiltered =
     filteredCourses.some((c) => c.courseId === activeCourse?.courseId) ||
     allPricedCourses.some((c) => c.courseId === activeCourse?.courseId);
@@ -180,7 +186,10 @@ export const CoursesPage: React.FC<CoursesPageProps> = ({
       <section className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b border-slate-200">
         <div className="space-y-1.5 max-w-3xl">
           <p className="text-xs font-medium text-slate-500">
-            Course Catalog · Active Course Teacher: {activeTeacherName}
+            Course Catalog · Active Course Teacher: {activeTeacherName} ·{' '}
+            <span className="font-mono text-sky-800">
+              {autoSyllabusMeta.revisionLabel}
+            </span>
           </p>
           <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
             Courses &amp; Video Curriculum
@@ -249,6 +258,10 @@ export const CoursesPage: React.FC<CoursesPageProps> = ({
             Showing {filteredCourses.length} Course{filteredCourses.length === 1 ? '' : 's'}
           </span>
         </div>
+        <p className="text-xs text-slate-600 truncate">
+          <span className="font-semibold text-slate-800">Today&apos;s Syllabus Focus:</span>{' '}
+          {autoSyllabusMeta.dailyFocusTopic}
+        </p>
         {showGradeTabs && gradeOptions.length > 0 && (
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
             {gradeOptions.map((opt) => {

@@ -111,7 +111,10 @@ import {
   UserProfileData,
   VideoCutSegment,
 } from './types/course';
-import { INITIAL_LESSONS } from './data/initialCourse';
+import {
+  DEFAULT_ANIMATED_VIDEO_URL,
+  INITIAL_LESSONS,
+} from './data/initialCourse';
 import {
   CLASS_STARTER_COURSES,
   CLASS_STARTER_LESSONS,
@@ -603,8 +606,8 @@ export default function App() {
         subtitle: pub.subtitle,
         durationLabel: pub.durationLabel,
         videoUrl:
-          pub.sourceType === 'uploaded_file' && pub.mediaUrl
-            ? pub.mediaUrl
+          pub.sourceType === 'uploaded_file'
+            ? pub.mediaUrl || DEFAULT_ANIMATED_VIDEO_URL
             : '',
         posterUrl: '',
         sourceType: pub.sourceType,

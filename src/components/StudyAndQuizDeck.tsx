@@ -132,11 +132,13 @@ export const StudyAndQuizDeck: React.FC<StudyAndQuizDeckProps> = ({
         onSavePersonalNotes(merged);
         setAiSuccess(true);
       } catch (err) {
-        setAiError(
-          err instanceof Error
-            ? err.message
-            : 'Unable to watch video and generate AI notes right now.'
-        );
+        if (!isAuto) {
+          setAiError(
+            err instanceof Error
+              ? err.message
+              : 'Unable to watch video and generate AI notes right now.'
+          );
+        }
       } finally {
         setGeneratingAi(false);
       }
@@ -145,9 +147,7 @@ export const StudyAndQuizDeck: React.FC<StudyAndQuizDeckProps> = ({
   );
 
   useEffect(() => {
-    const isTeacherUploadedCourseVideo =
-      Boolean(lesson.isTeacherPublished) ||
-      (lesson.courseId && lesson.courseId !== 'default-systems-track');
+    const isTeacherUploadedCourseVideo = Boolean(lesson.isTeacherPublished);
     if (
       isTeacherUploadedCourseVideo &&
       !lesson.personalNotes.trim() &&

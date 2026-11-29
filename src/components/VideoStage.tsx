@@ -1,6 +1,7 @@
 import React from 'react';
-import { BookOpen, CheckCircle2, PlayCircle, Scissors, Trash2 } from 'lucide-react';
+import { CheckCircle2, PlayCircle, Scissors, Trash2 } from 'lucide-react';
 import { CourseLesson } from '../types/course';
+import { DEFAULT_ANIMATED_VIDEO_URL } from '../data/initialCourse';
 import { StreamVideoPlayer } from './StreamVideoPlayer';
 
 interface VideoStageProps {
@@ -160,12 +161,12 @@ export const VideoStage: React.FC<VideoStageProps> = ({
                   onStreamProgress(activeLesson.id, pct)
                 }
               />
-            ) : activeLesson.videoUrl ? (
+            ) : (
               <div className="relative w-full h-full">
                 <video
                   ref={videoRef}
                   key={activeLesson.id}
-                  src={activeLesson.videoUrl}
+                  src={activeLesson.videoUrl || DEFAULT_ANIMATED_VIDEO_URL}
                   poster={activeLesson.posterUrl || undefined}
                   controls
                   controlsList="nodownload"
@@ -202,45 +203,36 @@ export const VideoStage: React.FC<VideoStageProps> = ({
                   </div>
                 )}
               </div>
-            ) : activeLesson.keyTopics && activeLesson.keyTopics.length > 0 ? (
-              <div className="w-full h-full bg-gradient-to-br from-slate-900 via-slate-950 to-sky-950 p-6 sm:p-10 flex flex-col justify-center overflow-y-auto text-left">
-                <div className="max-w-2xl mx-auto w-full space-y-4">
-                  <div className="inline-flex items-center gap-2 text-xs font-semibold text-sky-300">
-                    <BookOpen className="w-4 h-4" aria-hidden="true" />
-                    <span>{activeLesson.durationLabel}</span>
-                  </div>
-                  <h3 className="font-display text-xl sm:text-2xl font-bold text-white leading-snug">
-                    {activeLesson.title}
-                  </h3>
-                  <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                    {activeLesson.topicContext}
-                  </p>
-                  <ul className="space-y-2 pt-2 border-t border-white/10">
-                    {activeLesson.keyTopics.map((topic, idx) => (
-                      <li
-                        key={idx}
-                        className="flex items-start gap-2.5 text-xs sm:text-sm text-slate-100"
-                      >
-                        <span className="font-mono text-sky-400 font-semibold shrink-0">
-                          {String(idx + 1).padStart(2, '0')}.
-                        </span>
-                        <span>{topic}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              </div>
-            ) : (
-              <div className="px-6 text-center space-y-2 max-w-md">
-                <p className="font-display text-base font-semibold text-white">
-                  Lecture Video Unavailable
-                </p>
-                <p className="text-xs text-slate-300 leading-relaxed">
-                  Your personal study notes and completion status for this module remain saved in your account.
-                </p>
-              </div>
             )}
           </div>
+
+          {activeLesson.keyTopics && activeLesson.keyTopics.length > 0 && (
+            <div className="bg-slate-900 border-t border-slate-800 px-4 py-2.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+              {activeLesson.keyTopics.slice(0, 4).map((topic, idx) => {
+                const segmentSize = 100 / Math.min(4, activeLesson.keyTopics.length);
+                const isActiveChapter =
+                  watchedPercent >= idx * segmentSize &&
+                  (watchedPercent < (idx + 1) * segmentSize ||
+                    (idx === Math.min(4, activeLesson.keyTopics.length) - 1 &&
+                      watchedPercent >= 100));
+                return (
+                  <div
+                    key={idx}
+                    className={`px-2.5 py-1.5 rounded-md border text-[11px] transition-colors ${
+                      isActiveChapter
+                        ? 'bg-sky-950/80 border-sky-500/70 text-sky-100'
+                        : 'bg-slate-950/50 border-slate-800 text-slate-300'
+                    }`}
+                  >
+                    <span className="font-mono text-sky-400 mr-1.5 tabular-nums">
+                      0{idx + 1}
+                    </span>
+                    <span className="line-clamp-1">{topic}</span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
 
           {/* Lesson Title, Completion & Delete Module Bar */}
           <div className="p-5 sm:p-6 space-y-4">

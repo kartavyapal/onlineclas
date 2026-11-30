@@ -22,6 +22,10 @@ import {
   LectureChapterSegment,
 } from '../utils/class1To10LectureContent';
 import { drawCartoonAdultScienceScene } from '../utils/cartoonScienceRenderer';
+import {
+  drawFunChapterScene,
+  resolveFunSceneKey,
+} from '../utils/funChapterAnimator';
 
 interface AnimatedLecturePlayerProps {
   lesson: CourseLesson;
@@ -370,7 +374,7 @@ export const AnimatedLecturePlayer: React.FC<AnimatedLecturePlayerProps> = ({
         ctx.stroke();
       }
 
-      // 2. Subject-Specific Animated Graphic Zone (Right Side)
+      // 2. Subject-Specific Fun Cartoon Story Zone (Right Side)
       if (pkg.isAdultScience && pkg.sceneKey) {
         drawCartoonAdultScienceScene(
           ctx,
@@ -378,146 +382,26 @@ export const AnimatedLecturePlayer: React.FC<AnimatedLecturePlayerProps> = ({
           pkg.languageMode || 'hi',
           t,
           isPlaying,
-          pkg.characterQuote || ''
+          pkg.characterQuote || '',
+          activeChapter.index
         );
       } else {
-        const cx = 1020;
-        const cy = 285;
-        ctx.save();
-        if (pkg.subjectKind === 'maths') {
-          // Rotating geometric triangle + coordinate circle
-          ctx.strokeStyle = 'rgba(56, 189, 248, 0.28)';
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.arc(cx, cy, 128, 0, Math.PI * 2);
-          ctx.stroke();
-
-          ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
-          ctx.beginPath();
-          ctx.moveTo(cx - 165, cy);
-          ctx.lineTo(cx + 165, cy);
-          ctx.moveTo(cx, cy - 165);
-          ctx.lineTo(cx, cy + 165);
-          ctx.stroke();
-
-          const angle = (isPlaying ? t * 0.45 : 0.4) % (Math.PI * 2);
-          const px = cx + Math.cos(angle) * 128;
-          const py = cy + Math.sin(angle) * 128;
-
-          ctx.strokeStyle = '#38BDF8';
-          ctx.lineWidth = 3;
-          ctx.beginPath();
-          ctx.moveTo(cx, cy);
-          ctx.lineTo(px, py);
-          ctx.lineTo(px, cy);
-          ctx.closePath();
-          ctx.stroke();
-
-          ctx.fillStyle = '#34D399';
-          ctx.beginPath();
-          ctx.arc(px, py, 7, 0, Math.PI * 2);
-          ctx.fill();
-
-          ctx.fillStyle = 'rgba(226, 232, 240, 0.78)';
-          ctx.font = '600 15px monospace';
-          ctx.fillText('y = f(x) · Visual Geometry', cx - 108, cy + 178);
-        } else if (pkg.subjectKind === 'science') {
-          // Bohr atomic orbits / molecular particle dynamics
-          const radii = [56, 98, 140];
-          radii.forEach((r, idx) => {
-            ctx.strokeStyle =
-              idx === 1 ? 'rgba(52, 211, 153, 0.35)' : 'rgba(56, 189, 248, 0.3)';
-            ctx.lineWidth = 2;
-            ctx.beginPath();
-            ctx.arc(cx, cy, r, 0, Math.PI * 2);
-            ctx.stroke();
-
-            const theta = (isPlaying ? t * (1.2 - idx * 0.25) : idx * 1.1) + idx * 2;
-            const ex = cx + Math.cos(theta) * r;
-            const ey = cy + Math.sin(theta) * r;
-            ctx.fillStyle = idx === 1 ? '#34D399' : '#38BDF8';
-            ctx.beginPath();
-            ctx.arc(ex, ey, 6.5, 0, Math.PI * 2);
-            ctx.fill();
-          });
-          ctx.fillStyle = '#F59E0B';
-          ctx.beginPath();
-          ctx.arc(cx, cy, 16 + Math.sin(t * 2) * 1.5, 0, Math.PI * 2);
-          ctx.fill();
-
-          ctx.fillStyle = 'rgba(226, 232, 240, 0.78)';
-          ctx.font = '600 15px monospace';
-          ctx.fillText('Interactive Concept Model', cx - 108, cy + 178);
-        } else if (pkg.subjectKind === 'english' || pkg.subjectKind === 'hindi') {
-          // Animated layered grammar / script waveform cards
-          for (let card = 0; card < 3; card += 1) {
-            const offsetY = Math.sin(t * 1.4 + card) * 6;
-            const bx = cx - 135;
-            const by = cy - 115 + card * 82 + offsetY;
-            ctx.fillStyle =
-              card === 0
-                ? 'rgba(14, 165, 233, 0.16)'
-                : card === 1
-                ? 'rgba(16, 185, 129, 0.14)'
-                : 'rgba(245, 158, 11, 0.14)';
-            ctx.strokeStyle =
-              card === 0
-                ? 'rgba(56, 189, 248, 0.55)'
-                : card === 1
-                ? 'rgba(52, 211, 153, 0.5)'
-                : 'rgba(251, 191, 36, 0.5)';
-            ctx.lineWidth = 1.5;
-            ctx.beginPath();
-            ctx.roundRect(bx, by, 270, 60, 10);
-            ctx.fill();
-            ctx.stroke();
-
-            ctx.fillStyle = '#F8FAFC';
-            ctx.font = '600 15px sans-serif';
-            const label =
-              pkg.isHindiModule
-                ? ['01. वर्ण व मात्रा ज्ञान', '02. शब्द व वाक्य रचना', '03. शुद्ध लेखन अभ्यास'][card]
-                : ['01. Grammar & Vocabulary', '02. Clear Sentence Flow', '03. Guided Writing Practice'][card];
-            ctx.fillText(label, bx + 20, by + 36);
-          }
-        } else {
-          // Social & CS flowchart pulse
-          const nodes = [
-            { y: cy - 105, label: '01. Concept & Context' },
-            { y: cy - 10, label: '02. Structure & Logic' },
-            { y: cy + 85, label: '03. Verified Outcome' },
-          ];
-          nodes.forEach((n, idx) => {
-            const activePulse = isPlaying && Math.floor(t) % 3 === idx;
-            ctx.fillStyle = activePulse
-              ? 'rgba(14, 165, 233, 0.25)'
-              : 'rgba(15, 23, 42, 0.85)';
-            ctx.strokeStyle = activePulse ? '#38BDF8' : 'rgba(148, 163, 184, 0.45)';
-            ctx.lineWidth = 2;
-            ctx.beginPath();
-            ctx.roundRect(cx - 130, n.y - 28, 260, 56, 10);
-            ctx.fill();
-            ctx.stroke();
-
-            ctx.fillStyle = '#F8FAFC';
-            ctx.font = '600 15px sans-serif';
-            ctx.fillText(n.label, cx - 108, n.y + 6);
-
-            if (idx < 2) {
-              ctx.strokeStyle = '#38BDF8';
-              ctx.beginPath();
-              ctx.moveTo(cx, n.y + 28);
-              ctx.lineTo(cx, n.y + 65);
-              ctx.stroke();
-            }
-          });
-        }
-        ctx.restore();
+        const funSceneKey = resolveFunSceneKey(lesson, pkg.subjectKind);
+        drawFunChapterScene(
+          ctx,
+          funSceneKey,
+          pkg.subjectKind,
+          pkg.isHindiModule,
+          activeChapter.index,
+          activeChapter.title,
+          t,
+          isPlaying
+        );
       }
 
-      // 3. Left / Main Instructional Blackboard Content
+      // 3. Left / Main Instructional Storyboard Content
       const padLeft = 50;
-      const contentWidth = pkg.isAdultScience ? 705 : 740;
+      const contentWidth = 705;
 
       // Chapter Kicker
       ctx.fillStyle = '#38BDF8';
@@ -585,7 +469,7 @@ export const AnimatedLecturePlayer: React.FC<AnimatedLecturePlayerProps> = ({
       });
 
       // Highlighted Worked Example / Rule Box
-      const boxW = pkg.isAdultScience ? 710 : 745;
+      const boxW = 710;
       const boxY = Math.max(cursorY + 8, 458);
       const boxH = 148;
       ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
@@ -626,7 +510,7 @@ export const AnimatedLecturePlayer: React.FC<AnimatedLecturePlayerProps> = ({
     return () => {
       if (rafId) window.cancelAnimationFrame(rafId);
     };
-  }, [pkg, activeChapter, elapsedSec, isPlaying]);
+  }, [lesson, pkg, activeChapter, elapsedSec, isPlaying]);
 
   const handleTogglePlay = () => {
     if (elapsedSec >= LECTURE_TOTAL_DURATION_SEC) {
@@ -711,7 +595,9 @@ export const AnimatedLecturePlayer: React.FC<AnimatedLecturePlayerProps> = ({
                   ? pkg.languageMode === 'hi'
                     ? 'ज्ञान दीदी का कार्टून वीडियो चलाएं (32:00)'
                     : 'Play Cartoon Science + Voice (32:00)'
-                  : 'Play 32:00 Animated Lecture & Voice'}
+                  : pkg.isHindiModule
+                  ? 'मज़ेदार कार्टून एनीमेशन चलाएं (32:00)'
+                  : 'Play Fun Cartoon Chapter Video (32:00)'}
               </span>
             </span>
           </button>

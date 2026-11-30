@@ -17,6 +17,7 @@ import {
   buildAdultQuickQuizForLesson,
   getAdultScienceMetaByLessonId,
 } from '../data/adultScienceCourses';
+import { buildBackupQuickQuizForLesson } from '../data/backupCoursesAndScience';
 import { buildModuleTestForLesson } from '../utils/moduleTestBuilder';
 
 interface QuickQuizItem {
@@ -54,6 +55,9 @@ export const QuickQuizModal: React.FC<QuickQuizModalProps> = ({
   const questions: QuickQuizItem[] = useMemo(() => {
     const adultQuiz = buildAdultQuickQuizForLesson(lesson.id, languageMode);
     if (adultQuiz.length > 0) return adultQuiz;
+
+    const backupQuiz = buildBackupQuickQuizForLesson(lesson.id);
+    if (backupQuiz.length > 0) return backupQuiz;
 
     const fallbackTest = buildModuleTestForLesson(lesson, course, [], languageMode);
     return fallbackTest.questions.slice(0, 3).map((q) => ({

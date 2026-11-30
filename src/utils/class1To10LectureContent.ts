@@ -2,7 +2,6 @@ import {
   CourseLesson,
   CourseRecord,
   isAdultScienceGradeLevel,
-  isBackupGradeLevel,
   isSchoolClassGradeLevel,
   LectureLanguageMode,
 } from '../types/course';
@@ -10,6 +9,7 @@ import {
   AdultSceneKey,
   getAdultScienceMetaByLessonId,
 } from '../data/adultScienceCourses';
+import { getBackupModuleMetaByLessonId } from '../data/backupCoursesAndScience';
 
 export type LectureSubjectKind =
   | 'maths'
@@ -63,8 +63,8 @@ export function isClass1To10AnimatedLesson(
 ): boolean {
   if (!lesson) return false;
   if (lesson.sourceType !== 'builtin' || !lesson.videoUrl) return false;
-  if (course?.gradeLevel && isBackupGradeLevel(course.gradeLevel)) {
-    return false;
+  if (getBackupModuleMetaByLessonId(lesson.id)) {
+    return true;
   }
   if (course?.gradeLevel && isAdultScienceGradeLevel(course.gradeLevel)) {
     return true;
@@ -75,7 +75,7 @@ export function isClass1To10AnimatedLesson(
   if (course?.gradeLevel && isSchoolClassGradeLevel(course.gradeLevel)) {
     return true;
   }
-  return /^(starter-class-\d+|c\d+-)/.test(lesson.id);
+  return true;
 }
 
 function getGradeNumber(lesson: CourseLesson, course?: CourseRecord): number {
@@ -89,6 +89,7 @@ function getGradeNumber(lesson: CourseLesson, course?: CourseRecord): number {
   const matchTitle = lesson.title.match(/Class\s+(\d+)/i);
   if (matchTitle) return Number(matchTitle[1]);
 
+  if (lesson.id.startsWith('lesson-')) return 10;
   return 5;
 }
 
@@ -96,6 +97,17 @@ function detectSubjectAndHindi(
   lesson: CourseLesson,
   course?: CourseRecord
 ): { subjectKind: LectureSubjectKind; isHindiModule: boolean } {
+  const backupMeta = getBackupModuleMetaByLessonId(lesson.id);
+  if (backupMeta) {
+    return { subjectKind: backupMeta.subjectKind, isHindiModule: false };
+  }
+  if (lesson.id === 'lesson-2-distributed-systems') {
+    return { subjectKind: 'cs', isHindiModule: false };
+  }
+  if (lesson.id === 'lesson-3-battery-chemistry') {
+    return { subjectKind: 'science', isHindiModule: false };
+  }
+
   const combined = `${lesson.id} ${lesson.title} ${lesson.subtitle} ${course?.courseId || ''} ${course?.track || ''}`.toLowerCase();
   const hasDevanagari = /[\u0900-\u097F]/.test(
     `${lesson.title} ${lesson.subtitle} ${lesson.topicContext}`
@@ -120,6 +132,18 @@ function detectSubjectAndHindi(
     combined.includes('spreadsheet')
   ) {
     return { subjectKind: 'cs', isHindiModule: false };
+  }
+  if (
+    lesson.id.includes('-soc-') ||
+    combined.includes('social science') ||
+    combined.includes('social studies') ||
+    combined.includes('(history)') ||
+    combined.includes('(geography)') ||
+    combined.includes('(civics)') ||
+    combined.includes('(pol sci)') ||
+    combined.includes('(economics)')
+  ) {
+    return { subjectKind: 'social', isHindiModule: false };
   }
   if (
     lesson.id.includes('-mat-') ||
@@ -172,6 +196,88 @@ function getSubjectExamplesAndRules(
   commonMistakes: string[];
   realWorldHook: string;
 } {
+  const backupMeta = getBackupModuleMetaByLessonId(lesson.id);
+  if (backupMeta) {
+    return {
+      realWorldHook: backupMeta.realWorldHook,
+      formulasAndRules: backupMeta.formulasAndRules,
+      workedExamples: backupMeta.workedExamples,
+      commonMistakes: backupMeta.commonMistakes,
+    };
+  }
+  if (lesson.id === 'lesson-2-distributed-systems') {
+    return {
+      realWorldHook:
+        'Every time millions of users open an app together, Load Balancers, API Gateways, Redis Caches, and Database Replicas team up in milliseconds so pages load instantly without crashing!',
+      formulasAndRules: [
+        'Load Balancer distributes incoming HTTPS requests evenly across healthy App Server instances.',
+        'API Gateway checks JWT auth tokens, enforces rate limits, and routes calls to microservices.',
+        'Redis In-Memory Cache stores hot reads with a TTL (Time-To-Live) to cut database load by 10×.',
+        'Primary DB handles writes safely while Read Replicas scale concurrent read queries smoothly.',
+      ],
+      workedExamples: [
+        {
+          title: 'Fun Example 1: Handling 10,000 Requests/Sec Spike',
+          steps: [
+            'Client traffic hits the Load Balancer over TLS/HTTPS and spreads across 4 App Nodes.',
+            'API Gateway blocks spam bursts and forwards verified calls.',
+            '85% of repeat reads hit Redis Cache in <2 ms instead of waking the Primary Database.',
+          ],
+          answer: 'Low-latency, fault-tolerant web traffic pipeline with zero single point of failure',
+        },
+        {
+          title: 'Fun Example 2: Write vs Read Database Separation',
+          steps: [
+            'New order checkout writes go straight to Primary DB for strict consistency.',
+            'Product catalog browsing queries read safely from asynchronous Read Replicas.',
+          ],
+          answer: 'High write reliability + massively scalable read throughput',
+        },
+      ],
+      commonMistakes: [
+        'Letting every user query hit the Primary DB directly without a Redis TTL cache layer.',
+        'Forgetting rate-limiting at the API Gateway, exposing backend services to traffic spikes.',
+        'Caching fast-changing payment balances without cache invalidation or short TTLs.',
+      ],
+    };
+  }
+
+  if (lesson.id === 'lesson-3-battery-chemistry') {
+    return {
+      realWorldHook:
+        'From your smartphone and laptop to electric cars, Lithium-Ion batteries shuttle tiny Li+ ions back and forth like energetic commuters to store and release clean electrical power!',
+      formulasAndRules: [
+        'Graphite Anode (-) holds Lithium ions safely between carbon layers when fully charged.',
+        'LiCoO₂ Cathode (+) receives Li+ ions during discharge while electrons power your external device.',
+        'Polymer Separator allows Li+ ions through liquid electrolyte while blocking direct short-circuit electron contact.',
+        'Discharge powers a 3.7V load; Charging pushes Li+ ions back to the anode at ~4.2V.',
+      ],
+      workedExamples: [
+        {
+          title: 'Fun Example 1: Discharge Cycle Powering a Device (3.7V)',
+          steps: [
+            'Li+ ions leave the Graphite Anode and swim across the electrolyte separator to the Cathode.',
+            'Meanwhile, freed electrons cannot cross the separator—so they race through your phone circuit!',
+          ],
+          answer: 'External electron current lights up your screen while Li+ ions balance the cathode',
+        },
+        {
+          title: 'Fun Example 2: Safe Charging Cycle (4.2V)',
+          steps: [
+            'External charger applies ~4.2V, pulling electrons back via wire and pushing Li+ ions back to Graphite.',
+            'BMS (Battery Management System) stops charging at 100% to protect cell longevity.',
+          ],
+          answer: 'Reversible intercalation stores energy cleanly for hundreds of recharge cycles',
+        },
+      ],
+      commonMistakes: [
+        'Thinking electrons swim inside the electrolyte—electrons only travel via the external wire circuit.',
+        'Using metal lithium without intercalation layers, which risks needle-like dendrites.',
+        'Over-charging past 4.2V or puncturing the polymer separator, causing thermal runaway.',
+      ],
+    };
+  }
+
   const topic0 = lesson.keyTopics[0] || lesson.subtitle || lesson.title;
   const topic1 = lesson.keyTopics[1] || lesson.topicContext;
 
@@ -1102,8 +1208,15 @@ export function buildClass1To10LecturePackage(
     };
   }
 
+  const backupMeta = getBackupModuleMetaByLessonId(lesson.id);
   const gradeNum = getGradeNumber(lesson, course);
-  const classLabel = `Class ${gradeNum}`;
+  const classLabel = backupMeta
+    ? `${backupMeta.levelLabel} ${backupMeta.isBackupScience ? 'Backup Science' : 'Backup'}`
+    : lesson.id === 'lesson-2-distributed-systems'
+    ? 'Systems Fun Lab'
+    : lesson.id === 'lesson-3-battery-chemistry'
+    ? 'Battery Fun Lab'
+    : `Class ${gradeNum}`;
   const { subjectKind, isHindiModule } = detectSubjectAndHindi(lesson, course);
   const voiceLang: 'hi-IN' | 'en-IN' = isHindiModule ? 'hi-IN' : 'en-IN';
   const knowledge = getSubjectExamplesAndRules(gradeNum, subjectKind, lesson);
@@ -1131,12 +1244,12 @@ export function buildClass1To10LecturePackage(
             `कक्षा: ${classLabel} | विषय: ${course?.track || 'हिंदी एवं सामान्य ज्ञान'}`,
             `मुख्य विषय: ${lesson.subtitle}`,
             lesson.topicContext,
-            'इस 32 मिनट की पूरी कक्षा में हम हर नियम, उदाहरण, मुख्य नोट्स और परीक्षा अभ्यास को क्रम से समझेंगे।',
+            'इस 32 मिनट की मज़ेदार एनिमेटेड कक्षा में हम कार्टून कहानी, उदाहरण व अभ्यास के साथ सब कुछ सीखेंगे!',
           ],
           workedBoxTitle: 'दैनिक जीवन में उपयोग',
           workedBoxLines: [knowledge.realWorldHook],
-          captionSummary: `${classLabel} के इस 32 मिनट के लेक्चर में ${lesson.title} की पूरी रूपरेखा और उद्देश्य समझें।`,
-          narrationScript: `नमस्ते विद्यार्थियों। ज्ञाना पल्स की 32 मिनट की संपूर्ण एनिमेटेड कक्षा में आपका स्वागत है। आज हम ${classLabel} के महत्वपूर्ण अध्याय "${lesson.title}" को बिल्कुल शुरू से अंत तक समझेंगे। ${lesson.topicContext} ${knowledge.realWorldHook} ध्यान से सुनिए और साथ में दिए गए नोट्स भी पढ़ते रहिए।`,
+          captionSummary: `${classLabel} के इस मज़ेदार एनिमेटेड लेक्चर में ${lesson.title} की पूरी रूपरेखा और उद्देश्य समझें।`,
+          narrationScript: `नमस्ते प्यारे दोस्तों! ज्ञाना पल्स की मज़ेदार कार्टून और एनिमेशन कक्षा में आपका स्वागत है। आज हम ${classLabel} के शानदार अध्याय "${lesson.title}" को खेल-खेल में शुरू से अंत तक समझेंगे। ${lesson.topicContext} ${knowledge.realWorldHook} दाईं तरफ एनिमेशन देखते रहिए और मज़े से सीखते रहिए!`,
         },
         {
           index: 2,
@@ -1277,21 +1390,21 @@ export function buildClass1To10LecturePackage(
     : [
         {
           index: 1,
-          title: 'Introduction, Purpose & Learning Goals',
+          title: 'Fun Story Intro & Real-Life Hook',
           shortLabel: 'Intro (00:00)',
           startSec: 0,
           endSec: 210,
-          boardHeading: `Chapter 01: ${lesson.title} — Goals & Overview`,
+          boardHeading: `Chapter 01: ${lesson.title} — Fun Story Intro`,
           boardPoints: [
-            `${classLabel} · ${course?.track || 'Subject Curriculum'} · 32:00 Full Guided Lecture`,
-            `Focus: ${lesson.subtitle}`,
+            `${classLabel} · ${course?.track || 'Subject Curriculum'} · 32:00 Fun Animated Adventure`,
+            `Today's Mission: ${lesson.subtitle}`,
             lesson.topicContext,
-            'By the end of this 32-minute lecture, you will master every rule, worked example, and exam takeaway.',
+            'Watch our animated cartoon stage on the right as every rule comes alive step by step!',
           ],
           workedBoxTitle: 'Why This Chapter Matters in Real Life',
           workedBoxLines: [knowledge.realWorldHook],
-          captionSummary: `Welcome to ${classLabel}: ${lesson.title}. Let us understand what you will master in this 32-minute lecture.`,
-          narrationScript: `Hello students, and welcome to this complete 32-minute animated classroom lecture on Gyana Pulse. Today we are covering ${classLabel}: ${lesson.title}. ${lesson.topicContext} ${knowledge.realWorldHook} Follow along step by step on the visual board, and review the full structured study notes provided right beside this video.`,
+          captionSummary: `Welcome to ${classLabel}: ${lesson.title}! Watch the fun animation as we master every single concept together.`,
+          narrationScript: `Hey superstar! Welcome to this fun 32-minute animated cartoon classroom on Gyana Pulse. Today we are exploring ${classLabel}: ${lesson.title}! ${lesson.topicContext} ${knowledge.realWorldHook} Watch the animated story scene on your right and follow along step by step!`,
         },
         {
           index: 2,

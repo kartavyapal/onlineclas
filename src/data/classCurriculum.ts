@@ -16,119 +16,19 @@ import {
   ADULT_SCIENCE_COURSES,
   ADULT_SCIENCE_LESSONS,
 } from './adultScienceCourses';
+import {
+  BACKUP_COURSES,
+  BACKUP_LESSONS,
+} from './backupCoursesAndScience';
 
 export const CLASS_STARTER_COURSES: CourseRecord[] = [
-  // Backup Courses Only (Excluded from Class 1–10 Animated Videos)
-  {
-    courseId: 'fresher-starter',
-    title: 'Fresher Starter: Digital Fluency, Logic & Communication',
-    track: 'Fresher Backup Track',
-    gradeLevel: 'fresher',
-    description:
-      'Essential reasoning, clear spoken & written communication, study habits, and computing foundations for freshers.',
-    price: 0,
-    currency: 'INR',
-    isPublished: true,
-    isDefault: true,
-  },
-  {
-    courseId: 'intermediate-backup',
-    title: 'Intermediate Backup: Core Problem Solving & Data Reasoning',
-    track: 'Intermediate Backup Track',
-    gradeLevel: 'intermediate',
-    description:
-      'Strengthen core quantitative reasoning, applied science concepts, structured debugging, and analytical writing.',
-    price: 0,
-    currency: 'INR',
-    isPublished: true,
-    isDefault: true,
-  },
-  {
-    courseId: 'professional-backup',
-    title: 'Professional Backup: Systems Architecture & Applied Mastery',
-    track: 'Professional Backup Track',
-    gradeLevel: 'professional',
-    description:
-      'Refresh distributed systems, performance engineering, technical leadership, and modern AI workflows.',
-    price: 0,
-    currency: 'INR',
-    isPublished: true,
-    isDefault: true,
-  },
+  ...BACKUP_COURSES,
   ...CLASS_1_TO_10_EXTRA_COURSES,
   ...ADULT_SCIENCE_COURSES,
 ];
 
 export const CLASS_STARTER_LESSONS: CourseLesson[] = [
-  // Fresher Backup (Original Study Guide Only — Excluded from Class 1–10 Animated Video Additions)
-  {
-    id: 'starter-fresher-core',
-    courseId: 'fresher-starter',
-    order: 1,
-    title: 'Fresher Core: Logical Reasoning, Study Habits & Communication',
-    subtitle: 'Syllogisms, number progressions, active recall, and professional communication',
-    durationLabel: 'Fresher · Study Guide',
-    videoUrl: '',
-    posterUrl: '',
-    sourceType: 'builtin',
-    topicContext:
-      'Fresher foundational study guide covering deductive syllogisms, difference-pattern sequences (2, 6, 12, 20, 30, 42), active recall, and breaking complex tasks into small verifiable steps.',
-    keyTopics: [
-      'Deductive logic and Venn diagram syllogisms ("All A are B")',
-      'Number series and progressive difference pattern analysis',
-      'Breaking real-world problems into clear, small verifiable steps',
-      'Quick mental arithmetic for percentage and time-work word problems',
-    ],
-    personalNotes: '',
-    completed: false,
-  },
-
-  // Intermediate Backup (Original Study Guide Only — Excluded from Class 1–10 Animated Video Additions)
-  {
-    id: 'starter-intermediate-core',
-    courseId: 'intermediate-backup',
-    order: 1,
-    title: 'Intermediate Backup: Quantitative & Data Reasoning Guide',
-    subtitle: 'Successive percentage shifts, throughput rates, median vs mean, and debugging',
-    durationLabel: 'Intermediate · Study Guide',
-    videoUrl: '',
-    posterUrl: '',
-    sourceType: 'builtin',
-    topicContext:
-      'Intermediate quantitative bridge study guide covering successive percentage changes (+20% then -20% = -4%), throughput scaling (250 records/5s = 3,000/min), and unit normalization.',
-    keyTopics: [
-      'Calculating compound percentage increases and discounts accurately',
-      'Rate & throughput scaling across seconds, minutes, and hours',
-      'Proportional allocation, weighted averages, and ratio comparisons',
-      'Estimating sanity bounds quickly to catch calculation mistakes',
-    ],
-    personalNotes: '',
-    completed: false,
-  },
-
-  // Professional Backup (Original Study Guide Only — Excluded from Class 1–10 Animated Video Additions)
-  {
-    id: 'starter-professional-core',
-    courseId: 'professional-backup',
-    order: 1,
-    title: 'Professional Backup: Systems Reliability & Architecture Guide',
-    subtitle: 'Tail latency (p95/p99), idempotent retries, exponential backoff + jitter',
-    durationLabel: 'Professional · Study Guide',
-    videoUrl: '',
-    posterUrl: '',
-    sourceType: 'builtin',
-    topicContext:
-      'Professional reliability engineering study guide covering p95/p99 tail latency SLOs, idempotent mutation APIs using idempotency keys, and exponential backoff with randomized jitter.',
-    keyTopics: [
-      'Monitoring p95/p99 tail latency instead of relying on mean response times',
-      'Designing idempotent mutation endpoints so retries never double-charge',
-      'Preventing thundering-herd retries with exponential backoff + jitter',
-      'Setting end-to-end request timeouts and circuit breakers',
-    ],
-    personalNotes: '',
-    completed: false,
-  },
-
+  ...BACKUP_LESSONS,
   ...CLASS_1_TO_10_EXTRA_LESSONS,
   ...ADULT_SCIENCE_LESSONS,
 ];
@@ -566,6 +466,28 @@ const DAILY_QUESTION_BANKS: Record<Exclude<GradeLevel, 'all'>, AssessmentQuestio
       options: ['6 days', '8 days', '9 days', '10 days'],
       correctIndex: 1,
     },
+    {
+      id: 'fr-7',
+      prompt: 'Why does dal cook faster in a closed pressure cooker than an open pot?',
+      options: [
+        'Trapped steam raises pressure and cooking temperature above 100°C',
+        'Water freezes inside',
+        'Plastic lids cool the stove',
+        'Steam removes heat',
+      ],
+      correctIndex: 0,
+    },
+    {
+      id: 'fr-8',
+      prompt: 'Why does an MCB breaker trip OFF automatically during an electrical overload?',
+      options: [
+        'To cut dangerous excess current before wires overheat or catch fire',
+        'To double the electricity bill',
+        'To spin ceiling fans faster',
+        'To turn LED bulbs blue',
+      ],
+      correctIndex: 0,
+    },
   ],
   intermediate: [
     {
@@ -613,6 +535,28 @@ const DAILY_QUESTION_BANKS: Record<Exclude<GradeLevel, 'all'>, AssessmentQuestio
         'Internal server crash',
       ],
       correctIndex: 1,
+    },
+    {
+      id: 'int-7',
+      prompt: 'How do Active Noise Cancellation (ANC) headphones reduce steady engine hum?',
+      options: [
+        'By generating an inverted anti-noise wave that cancels the hum via interference',
+        'By freezing air inside your ears',
+        'By amplifying bass 10x',
+        'By disabling Bluetooth',
+      ],
+      correctIndex: 0,
+    },
+    {
+      id: 'int-8',
+      prompt: 'How does soap wash away oily grease that plain water leaves behind?',
+      options: [
+        'Soap molecules form micelles with oil-loving tails and water-loving heads',
+        'Soap turns oil into iron',
+        'Soap evaporates water instantly',
+        'Soap freezes grease',
+      ],
+      correctIndex: 0,
     },
   ],
   professional: [
@@ -679,6 +623,28 @@ const DAILY_QUESTION_BANKS: Record<Exclude<GradeLevel, 'all'>, AssessmentQuestio
         'SQL syntax becomes invalid',
         'TLS certificates stop working',
         'CPU clock speed decreases',
+      ],
+      correctIndex: 0,
+    },
+    {
+      id: 'pro-7',
+      prompt: 'What does a Data Center PUE (Power Usage Effectiveness) of 1.15 indicate?',
+      options: [
+        'Very efficient cooling/power overhead (~15% extra beyond IT compute power)',
+        'Servers are off 85% of the time',
+        'Water cooling failed',
+        'Optical fibers lost signal',
+      ],
+      correctIndex: 0,
+    },
+    {
+      id: 'pro-8',
+      prompt: 'Why is LFP battery chemistry favored for stationary grid storage and city electric buses?',
+      options: [
+        'High cycle life (3,000+ cycles), thermal safety, and cobalt-free cells',
+        'It needs no BMS',
+        'It runs on diesel',
+        'It charges in 1 millisecond',
       ],
       correctIndex: 0,
     },
@@ -774,8 +740,9 @@ export function getAutoUpdatedSyllabusMeta(
   if (isBackupGradeLevel(resolvedGrade)) {
     return {
       dateKey,
-      revisionLabel: 'Backup Track · Study Guide',
-      dailyFocusTopic: 'Self-paced foundational study guide and module assessment practice',
+      revisionLabel: `Backup & Backup Science Fun Videos · ${dateKey}`,
+      dailyFocusTopic:
+        'Fun animated Backup Core & Backup Science lectures, Quick Quizzes, study notes & 80%+ module tests',
     };
   }
   const matchingLessons = CLASS_STARTER_LESSONS.filter((lesson) => {

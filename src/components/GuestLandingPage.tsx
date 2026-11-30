@@ -400,7 +400,7 @@ export const GuestLandingPage: React.FC<GuestLandingPageProps> = ({
                     <span>Learn Backup</span>
                   </div>
                   <p className="text-[11px] text-slate-600 leading-snug">
-                    Fresher, Intermediate, or Pro.
+                    Fun videos, Backup Science &amp; quizzes.
                   </p>
                 </button>
               </div>

@@ -345,6 +345,7 @@ export default function App() {
   >([]);
   const [catalogGradeFilter, setCatalogGradeFilter] =
     useState<GradeLevel>('all');
+  const previousStandardGoalRef = useRef<'studying_in_class' | 'backup'>('studying_in_class');
   const [languageMode, setLanguageMode] = useState<LectureLanguageMode>(() =>
     loadLectureLanguage()
   );
@@ -514,6 +515,9 @@ export default function App() {
   }, [publishedCourses]);
 
   const studentGoal: LearningGoal = userProfile.learningGoal || 'studying_in_class';
+  if (studentGoal === 'backup' || studentGoal === 'studying_in_class') {
+    previousStandardGoalRef.current = studentGoal;
+  }
   const studentClassGrade: GradeLevel = isSchoolClassGradeLevel(userProfile.gradeLevel)
     ? userProfile.gradeLevel!
     : 'class-10';
@@ -1402,14 +1406,30 @@ export default function App() {
   };
 
   const handleSwitchStudentGoal = (nextGoal: LearningGoal) => {
-    if (isTeacher || studentGoal === 'backup' || nextGoal === 'backup') {
+    if (isTeacher) {
       return;
     }
+    const resolvedGoal: LearningGoal =
+      nextGoal === 'adult_science'
+        ? 'adult_science'
+        : previousStandardGoalRef.current === 'backup' || nextGoal === 'backup'
+        ? 'backup'
+        : 'studying_in_class';
+
+    if (studentGoal === 'backup' || studentGoal === 'studying_in_class') {
+      previousStandardGoalRef.current = studentGoal;
+    }
+
     const targetGrade: GradeLevel =
-      nextGoal === 'adult_science' ? 'adult-science' : studentClassGrade;
+      resolvedGoal === 'adult_science'
+        ? 'adult-science'
+        : resolvedGoal === 'backup'
+        ? studentBackupGrade
+        : studentClassGrade;
+
     setUserProfile((prev) => ({
       ...prev,
-      learningGoal: nextGoal,
+      learningGoal: resolvedGoal,
       gradeLevel: targetGrade,
     }));
     setCatalogGradeFilter(targetGrade);
@@ -1418,12 +1438,12 @@ export default function App() {
       setActiveCourseId(firstMatch.courseId);
     }
     if (currentUser) {
-      updateUserGradeLevel(currentUser.uid, targetGrade, nextGoal).catch(
+      updateUserGradeLevel(currentUser.uid, targetGrade, resolvedGoal).catch(
         () => {}
       );
     }
     showNotice(
-      nextGoal === 'adult_science'
+      resolvedGoal === 'adult_science'
         ? 'Switched to Adult Simple Science (सरल विज्ञान · Hindi / Hinglish).'
         : `Switched back to ${formatGradeLevelLabel(targetGrade)}.`
     );
@@ -2472,9 +2492,7 @@ export default function App() {
             languageMode={languageMode}
             onChangeLanguageMode={handleChangeLanguageMode}
             onSwitchStudentGoal={
-              !isTeacher && studentGoal !== 'backup'
-                ? handleSwitchStudentGoal
-                : undefined
+              !isTeacher ? handleSwitchStudentGoal : undefined
             }
           />
         )}

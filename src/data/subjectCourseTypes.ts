@@ -1,4 +1,5 @@
 import { CourseLesson, CourseRecord, GradeLevel } from '../types/course';
+import { COMPLETE_CHAPTER_EXPANSION } from './completeChapterExpansion';
 
 export const SUBJECT_VIDEO_URLS = {
   maths: '/videos/gyana-pulse-maths.mp4',
@@ -53,14 +54,21 @@ export function buildCoursesAndLessonsFromSeeds(seeds: SubjectCourseSeed[]): {
       isDefault: true,
     });
 
-    seed.modules.forEach((mod, index) => {
+    const extraMods = COMPLETE_CHAPTER_EXPANSION[seed.courseId] || [];
+    const seenModIds = new Set(seed.modules.map((m) => m.id));
+    const combinedModules = [
+      ...seed.modules,
+      ...extraMods.filter((m) => !seenModIds.has(m.id)),
+    ];
+
+    combinedModules.forEach((mod, index) => {
       lessons.push({
         id: mod.id,
         courseId: seed.courseId,
         order: index + 1,
         title: mod.title,
         subtitle: mod.subtitle,
-        durationLabel: `${classNum} · 32:00 Animated + Voice`,
+        durationLabel: `${classNum} · 32:00 Fun Animated + Voice`,
         videoUrl: SUBJECT_VIDEO_URLS[seed.subjectKind],
         posterUrl: '',
         sourceType: 'builtin',

@@ -149,7 +149,8 @@ export function drawCartoonAdultScienceScene(
   lang: LectureLanguageMode,
   t: number,
   isPlaying: boolean,
-  characterQuote: string
+  characterQuote: string,
+  chapterIndex: number = 1
 ) {
   const isHi = lang === 'hi';
   // Storybook Panel Frame on Right (x: 790..1240, y: 48..605)
@@ -174,10 +175,22 @@ export function drawCartoonAdultScienceScene(
   ctx.fillStyle = '#38BDF8';
   ctx.font = '700 13px monospace';
   ctx.fillText(
-    isHi ? 'कार्टून साइंस स्टोरी' : 'CARTOON SCIENCE STORY',
+    isHi
+      ? `कार्टून साइंस स्टोरी · भाग 0${chapterIndex}/08`
+      : `CARTOON SCIENCE STORY · 0${chapterIndex}/08`,
     px + 20,
     py + 28
   );
+
+  // Chapter progress step dots
+  for (let d = 1; d <= 8; d += 1) {
+    const dotX = px + pw - 130 + (d - 1) * 15;
+    const dotY = py + 23;
+    ctx.fillStyle = d <= chapterIndex ? '#FACC15' : 'rgba(148, 163, 184, 0.35)';
+    ctx.beginPath();
+    ctx.arc(dotX, dotY, d === chapterIndex ? 5 : 3.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   // Center of animation illustration area
   const cx = px + pw / 2;
@@ -888,6 +901,17 @@ export function drawCartoonAdultScienceScene(
         labelY
       );
       break;
+    }
+  }
+
+  if (chapterIndex === 5 || chapterIndex === 8) {
+    for (let k = 0; k < 6; k += 1) {
+      const ang = (isPlaying ? t * 1.8 : 0.4) + k * (Math.PI / 3);
+      const sx = cx + Math.cos(ang) * 182;
+      const sy = cy - 12 + Math.sin(ang) * 140;
+      ctx.fillStyle = k % 2 === 0 ? '#FACC15' : '#34D399';
+      ctx.font = '700 16px sans-serif';
+      ctx.fillText('✦', sx, sy);
     }
   }
 

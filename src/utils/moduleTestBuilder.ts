@@ -14,6 +14,10 @@ import {
   buildAdultModuleTestQuestions,
   getAdultScienceMetaByLessonId,
 } from '../data/adultScienceCourses';
+import {
+  buildBackupModuleTestQuestions,
+  getBackupModuleMetaByLessonId,
+} from '../data/backupCoursesAndScience';
 
 export interface BuiltModuleTest {
   testId: string;
@@ -401,6 +405,19 @@ export function buildModuleTestForLesson(
       passingScorePct: CERTIFICATE_MIN_PASS_PCT,
       isTeacherCustom: false,
       questions: BATTERY_CHEMISTRY_QUESTIONS,
+    };
+  }
+
+  const backupMeta = getBackupModuleMetaByLessonId(lesson.id);
+  const backupQuestions = buildBackupModuleTestQuestions(lesson.id);
+  if (backupMeta && backupQuestions && backupQuestions.length > 0) {
+    return {
+      testId: lesson.id,
+      title: `${lesson.title} — Module Test`,
+      description: `Pass this ${backupMeta.levelLabel}${backupMeta.isBackupScience ? ' Backup Science' : ' Backup'} test with at least ${CERTIFICATE_MIN_PASS_PCT}% to complete this module and unlock your Certificate.`,
+      passingScorePct: CERTIFICATE_MIN_PASS_PCT,
+      isTeacherCustom: false,
+      questions: backupQuestions,
     };
   }
 

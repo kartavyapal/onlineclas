@@ -10,7 +10,7 @@ export const INITIAL_LESSONS: CourseLesson[] = [
     title: 'Distributed Web Systems Architecture',
     subtitle:
       'Load balancing, API gateways, Redis caching, and replicated database clusters',
-    durationLabel: '00:20 · Animated Lecture',
+    durationLabel: '32:00 Fun Animated + Voice',
     videoUrl: DEFAULT_ANIMATED_VIDEO_URL,
     posterUrl: '',
     sourceType: 'builtin',
@@ -31,7 +31,7 @@ export const INITIAL_LESSONS: CourseLesson[] = [
     title: 'Lithium-Ion Battery Electrochemistry',
     subtitle:
       'Anode and cathode intercalation, separator ion transport, charge and discharge cycles',
-    durationLabel: '00:20 · Animated Lecture',
+    durationLabel: '32:00 Fun Animated + Voice',
     videoUrl: DEFAULT_ANIMATED_VIDEO_URL,
     posterUrl: '',
     sourceType: 'builtin',

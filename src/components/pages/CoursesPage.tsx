@@ -31,7 +31,6 @@ import {
   GRADE_LEVEL_OPTIONS,
   GradeLevel,
   isAdultScienceGradeLevel,
-  isBackupGradeLevel,
   LearningGoal,
   LectureLanguageMode,
   SOLE_TEACHER_NAME,
@@ -210,9 +209,9 @@ export const CoursesPage: React.FC<CoursesPageProps> = ({
           </h1>
           <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
             {isTeacher
-              ? 'Manage Class 1 to Class 10 animated courses, Adult Simple Science (Hindi / Hinglish), & Backup study guides.'
+              ? 'Manage Class 1 to Class 10 animated courses, Adult Simple Science (Hindi / Hinglish), & Backup + Backup Science fun videos.'
               : showGradeTabs
-              ? 'Explore Fresher, Intermediate & Professional backup study guides, generate AI study notes, and take assessments.'
+              ? 'Explore Fresher, Intermediate & Professional Backup & Backup Science fun animated videos, Quick Quizzes, study notes, and 80%+ assessments.'
               : isAdultScienceGradeLevel(selectedGrade)
               ? 'बड़ों के लिए सरल शब्दों में कार्टून साइंस — हिंदी या Hinglish में देखें, क्विक क्विज़ खेलें और आसान नोट्स डाउनलोड करें।'
               : `Explore ${formatGradeLevelLabel(selectedGrade)} all-subject courses and modules, watch animated lectures, generate AI study notes, and take assessments.`}
@@ -220,29 +219,26 @@ export const CoursesPage: React.FC<CoursesPageProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          {!isTeacher &&
-            !isBackupGradeLevel(selectedGrade) &&
-            studentGoal !== 'backup' &&
-            onSwitchStudentGoal && (
-              <button
-                type="button"
-                onClick={() =>
-                  onSwitchStudentGoal(
-                    studentGoal === 'adult_science'
-                      ? 'studying_in_class'
-                      : 'adult_science'
-                  )
-                }
-                className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-sky-800 bg-sky-50 hover:bg-sky-100 border border-sky-200 rounded-lg transition-colors cursor-pointer min-h-[40px] whitespace-nowrap shrink-0"
-              >
-                <Sparkles className="w-4 h-4" aria-hidden="true" />
-                <span>
-                  {studentGoal === 'adult_science'
-                    ? 'Back to Class 1–10'
-                    : 'Adult Simple Science (सरल विज्ञान)'}
-                </span>
-              </button>
-            )}
+          {!isTeacher && onSwitchStudentGoal && (
+            <button
+              type="button"
+              onClick={() =>
+                onSwitchStudentGoal(
+                  studentGoal === 'adult_science'
+                    ? 'studying_in_class'
+                    : 'adult_science'
+                )
+              }
+              className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-sky-800 bg-sky-50 hover:bg-sky-100 border border-sky-200 rounded-lg transition-colors cursor-pointer min-h-[40px] whitespace-nowrap shrink-0"
+            >
+              <Sparkles className="w-4 h-4" aria-hidden="true" />
+              <span>
+                {studentGoal === 'adult_science'
+                  ? 'Back to My Curriculum'
+                  : 'Simple Science (सरल विज्ञान · Hindi/Hinglish)'}
+              </span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onOpenCompletionBadges}
@@ -290,7 +286,7 @@ export const CoursesPage: React.FC<CoursesPageProps> = ({
             {showGradeTabs && gradeOptions.length > 0
               ? isTeacher
                 ? 'Select Class (Class 1–10, Adult Science & Backup Levels)'
-                : 'Select Backup Level (Fresher, Intermediate, Professional)'
+                : 'Select Backup Level (Includes Core + Backup Science Fun Videos)'
               : `Curriculum: ${formatGradeLevelLabel(selectedGrade)}`}
           </span>
           <div className="flex items-center gap-3">

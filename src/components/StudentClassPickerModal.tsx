@@ -233,7 +233,7 @@ export const StudentClassPickerModal: React.FC<
                 <span>I Want to Learn Backup</span>
               </div>
               <p className="text-[11px] text-slate-600 leading-snug">
-                Choose Fresher, Intermediate, or Professional study guides.
+                Fun animated videos, Backup Science &amp; quizzes for Fresher, Intermediate, or Pro.
               </p>
             </button>
           </div>

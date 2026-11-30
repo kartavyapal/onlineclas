@@ -367,7 +367,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
                         ? languageMode === 'hi'
                           ? 'क्विक क्विज़ (3 सवाल)'
                           : 'Quick Quiz (3 Qs)'
-                        : 'Quick Quiz'}
+                        : 'Quick Fun Quiz (3 Qs)'}
                     </span>
                   </button>
                 )}

@@ -583,9 +583,12 @@ export const TeacherPage: React.FC<TeacherPageProps> = ({
         onDeleteSubmission={onDeleteTestSubmission}
       />
 
-      {/* Enrolled Learners Roster */}
+      {/* Enrolled Learners Roster & Complete Student Profiles */}
       <TeacherDirectorySection
         entries={entries}
+        testSubmissions={testSubmissions}
+        coursePurchases={coursePurchases}
+        courses={courses}
         activeTeacherName={activeTeacherName}
         teacherUid={currentTeacherUid}
       />

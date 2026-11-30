@@ -18,7 +18,8 @@ export type GradeLevel =
   | 'class-7'
   | 'class-8'
   | 'class-9'
-  | 'class-10';
+  | 'class-10'
+  | 'adult-science';
 
 export const ALLOWED_GRADE_LEVELS: GradeLevel[] = [
   'all',
@@ -35,6 +36,7 @@ export const ALLOWED_GRADE_LEVELS: GradeLevel[] = [
   'class-8',
   'class-9',
   'class-10',
+  'adult-science',
 ];
 
 export const GRADE_LEVEL_OPTIONS: Array<{
@@ -42,7 +44,8 @@ export const GRADE_LEVEL_OPTIONS: Array<{
   label: string;
   shortLabel: string;
 }> = [
-  { value: 'all', label: 'All Classes (1–10 & Backup)', shortLabel: 'All Classes' },
+  { value: 'all', label: 'All Classes (1–10, Adult Science & Backup)', shortLabel: 'All Classes' },
+  { value: 'adult-science', label: 'Adult Simple Science (सरल विज्ञान · Hindi / Hinglish)', shortLabel: 'Adult Science' },
   { value: 'fresher', label: 'Fresher (Backup / Starter)', shortLabel: 'Fresher' },
   { value: 'intermediate', label: 'Intermediate (Backup)', shortLabel: 'Intermediate' },
   { value: 'professional', label: 'Professional (Backup)', shortLabel: 'Professional' },
@@ -73,6 +76,10 @@ export const BACKUP_LEVEL_OPTIONS = GRADE_LEVEL_OPTIONS.filter(
     g.value === 'professional'
 );
 
+export const ADULT_SCIENCE_OPTIONS = GRADE_LEVEL_OPTIONS.filter(
+  (g) => g.value === 'adult-science'
+);
+
 export function isBackupGradeLevel(grade?: GradeLevel): boolean {
   return (
     grade === 'fresher' ||
@@ -83,6 +90,10 @@ export function isBackupGradeLevel(grade?: GradeLevel): boolean {
 
 export function isSchoolClassGradeLevel(grade?: GradeLevel): boolean {
   return typeof grade === 'string' && grade.startsWith('class-');
+}
+
+export function isAdultScienceGradeLevel(grade?: GradeLevel): boolean {
+  return grade === 'adult-science';
 }
 
 export function sanitizeGradeLevel(raw: unknown): GradeLevel {
@@ -101,19 +112,31 @@ export function formatGradeLevelLabel(grade?: GradeLevel): string {
   return match ? match.shortLabel : 'All Classes';
 }
 
-export type LearningGoal = 'studying_in_class' | 'backup';
+export type LearningGoal = 'studying_in_class' | 'backup' | 'adult_science';
 
 export function sanitizeLearningGoal(raw: unknown): LearningGoal | undefined {
   if (typeof raw === 'string') {
     const cleaned = raw.trim().toLowerCase();
     if (cleaned === 'backup') return 'backup';
+    if (cleaned === 'adult_science') return 'adult_science';
     if (cleaned === 'studying_in_class') return 'studying_in_class';
   }
   return undefined;
 }
 
 export function formatLearningGoalLabel(goal?: LearningGoal): string {
-  return goal === 'backup' ? 'Learn Backup & Revision' : 'Studying in Class';
+  if (goal === 'backup') return 'Learn Backup & Revision';
+  if (goal === 'adult_science') return 'Adult Simple Science';
+  return 'Studying in Class';
+}
+
+export type LectureLanguageMode = 'hi' | 'hinglish';
+
+export function sanitizeLectureLanguage(raw: unknown): LectureLanguageMode {
+  if (typeof raw === 'string' && raw.trim().toLowerCase() === 'hinglish') {
+    return 'hinglish';
+  }
+  return 'hi';
 }
 
 export type CurrencyCode = 'INR' | 'USD' | 'EUR';
@@ -139,6 +162,7 @@ export interface UserProfileData {
   previousProfession: string;
   gradeLevel?: GradeLevel;
   learningGoal?: LearningGoal;
+  preferredLanguage?: LectureLanguageMode;
   photoUrl?: string;
 }
 
@@ -159,6 +183,8 @@ export interface StudentDirectoryRecord {
   learningGoal?: LearningGoal;
   completedModules: number;
   totalModules: number;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface CourseRecord {

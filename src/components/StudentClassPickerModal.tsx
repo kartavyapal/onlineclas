@@ -1,6 +1,14 @@
 import React, { useEffect, useState } from 'react';
-import { BookOpen, GraduationCap, LogIn, RotateCcw, X } from 'lucide-react';
 import {
+  BookOpen,
+  GraduationCap,
+  LogIn,
+  RotateCcw,
+  Sparkles,
+  X,
+} from 'lucide-react';
+import {
+  ADULT_SCIENCE_OPTIONS,
   BACKUP_LEVEL_OPTIONS,
   CLASS_ONLY_OPTIONS,
   formatGradeLevelLabel,
@@ -43,6 +51,7 @@ export const StudentClassPickerModal: React.FC<
 }) => {
   const [selectedGoal, setSelectedGoal] = useState<LearningGoal>(initialGoal);
   const [selectedGrade, setSelectedGrade] = useState<GradeLevel>(() => {
+    if (initialGoal === 'adult_science') return 'adult-science';
     if (initialGoal === 'backup') {
       return isBackupLevel(initialGrade) ? initialGrade : 'fresher';
     }
@@ -52,7 +61,9 @@ export const StudentClassPickerModal: React.FC<
   useEffect(() => {
     if (isOpen) {
       setSelectedGoal(initialGoal);
-      if (initialGoal === 'backup') {
+      if (initialGoal === 'adult_science') {
+        setSelectedGrade('adult-science');
+      } else if (initialGoal === 'backup') {
         setSelectedGrade(isBackupLevel(initialGrade) ? initialGrade : 'fresher');
       } else {
         setSelectedGrade(isSchoolClass(initialGrade) ? initialGrade : 'class-10');
@@ -75,7 +86,9 @@ export const StudentClassPickerModal: React.FC<
 
   const handleSelectGoal = (nextGoal: LearningGoal) => {
     setSelectedGoal(nextGoal);
-    if (nextGoal === 'backup') {
+    if (nextGoal === 'adult_science') {
+      setSelectedGrade('adult-science');
+    } else if (nextGoal === 'backup') {
       if (!isBackupLevel(selectedGrade)) {
         setSelectedGrade('fresher');
       }
@@ -85,7 +98,11 @@ export const StudentClassPickerModal: React.FC<
   };
 
   const levelOptions =
-    selectedGoal === 'backup' ? BACKUP_LEVEL_OPTIONS : CLASS_ONLY_OPTIONS;
+    selectedGoal === 'adult_science'
+      ? ADULT_SCIENCE_OPTIONS
+      : selectedGoal === 'backup'
+      ? BACKUP_LEVEL_OPTIONS
+      : CLASS_ONLY_OPTIONS;
 
   return (
     <div
@@ -114,9 +131,11 @@ export const StudentClassPickerModal: React.FC<
                 : 'Studying in Class or Learn Backup?'}
             </h2>
             <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-              {selectedGoal === 'backup'
+              {selectedGoal === 'adult_science'
+                ? 'बड़ों के लिए रोज़मर्रा का सरल विज्ञान — कार्टून कहानी, हिंदी और Hinglish आवाज़ व आसान नोट्स।'
+                : selectedGoal === 'backup'
                 ? 'Choose your experience level (Fresher, Intermediate, or Professional) for backup learning.'
-                : 'Choose whether you are studying in Class 1–10 or want to learn backup.'}
+                : 'Choose whether you are studying in Class 1–10, learning Backup, or exploring Adult Simple Science.'}
             </p>
           </div>
 
@@ -133,18 +152,18 @@ export const StudentClassPickerModal: React.FC<
           )}
         </div>
 
-        {/* Step 1: Studying in Class vs Learn Backup */}
+        {/* Step 1: Studying in Class vs Learn Backup vs Adult Simple Science */}
         <fieldset className="space-y-2">
           <legend className="text-xs font-semibold text-slate-700">
-            1. Are you studying in class or do you want to learn backup?
+            1. Choose your learning path
           </legend>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 gap-2">
             <button
               type="button"
               disabled={busy}
               aria-pressed={selectedGoal === 'studying_in_class'}
               onClick={() => handleSelectGoal('studying_in_class')}
-              className={`p-3 rounded-xl border text-left transition-colors cursor-pointer space-y-1 ${
+              className={`p-3 rounded-xl border text-left transition-colors cursor-pointer space-y-0.5 ${
                 selectedGoal === 'studying_in_class'
                   ? 'bg-sky-50 border-sky-700 text-slate-900'
                   : 'bg-white border-slate-300 hover:border-sky-600 text-slate-700'
@@ -159,10 +178,37 @@ export const StudentClassPickerModal: React.FC<
                   }`}
                   aria-hidden="true"
                 />
-                <span>Studying in Class</span>
+                <span>Studying in Class (Class 1–10)</span>
               </div>
               <p className="text-[11px] text-slate-600 leading-snug">
-                Class 1–10 full syllabus, live classes &amp; daily assessments.
+                Class 1–10 full syllabus, animated lectures &amp; daily assessments.
+              </p>
+            </button>
+
+            <button
+              type="button"
+              disabled={busy}
+              aria-pressed={selectedGoal === 'adult_science'}
+              onClick={() => handleSelectGoal('adult_science')}
+              className={`p-3 rounded-xl border text-left transition-colors cursor-pointer space-y-0.5 ${
+                selectedGoal === 'adult_science'
+                  ? 'bg-sky-50 border-sky-700 text-slate-900'
+                  : 'bg-white border-slate-300 hover:border-sky-600 text-slate-700'
+              }`}
+            >
+              <div className="flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-slate-900">
+                <Sparkles
+                  className={`w-4 h-4 ${
+                    selectedGoal === 'adult_science'
+                      ? 'text-sky-700'
+                      : 'text-slate-500'
+                  }`}
+                  aria-hidden="true"
+                />
+                <span>Adult Simple Science (सरल विज्ञान · Hindi / Hinglish)</span>
+              </div>
+              <p className="text-[11px] text-slate-600 leading-snug">
+                बड़ों के लिए एकदम सरल शब्दों में कार्टून साइंस — शरीर, रसोई, बिजली व प्रकृति।
               </p>
             </button>
 
@@ -171,7 +217,7 @@ export const StudentClassPickerModal: React.FC<
               disabled={busy}
               aria-pressed={selectedGoal === 'backup'}
               onClick={() => handleSelectGoal('backup')}
-              className={`p-3 rounded-xl border text-left transition-colors cursor-pointer space-y-1 ${
+              className={`p-3 rounded-xl border text-left transition-colors cursor-pointer space-y-0.5 ${
                 selectedGoal === 'backup'
                   ? 'bg-sky-50 border-sky-700 text-slate-900'
                   : 'bg-white border-slate-300 hover:border-sky-600 text-slate-700'
@@ -187,46 +233,59 @@ export const StudentClassPickerModal: React.FC<
                 <span>I Want to Learn Backup</span>
               </div>
               <p className="text-[11px] text-slate-600 leading-snug">
-                Choose Fresher, Intermediate, or Professional level.
+                Choose Fresher, Intermediate, or Professional study guides.
               </p>
             </button>
           </div>
         </fieldset>
 
-        {/* Step 2: Dynamic Options (Class 1-10 OR Fresher / Intermediate / Professional) */}
+        {/* Step 2: Dynamic Options */}
         <fieldset className="space-y-2.5">
           <legend className="text-xs font-semibold text-slate-700">
-            {selectedGoal === 'backup'
+            {selectedGoal === 'adult_science'
+              ? '2. Included Adult Simple Science Track'
+              : selectedGoal === 'backup'
               ? '2. Select Your Backup Level'
               : '2. Which class are you studying in?'}
           </legend>
-          <div
-            className={`grid gap-2 ${
-              selectedGoal === 'backup'
-                ? 'grid-cols-1 sm:grid-cols-3'
-                : 'grid-cols-3 sm:grid-cols-4'
-            }`}
-          >
-            {levelOptions.map((opt) => {
-              const isSelected = selectedGrade === opt.value;
-              return (
-                <button
-                  key={opt.value}
-                  type="button"
-                  disabled={busy}
-                  aria-pressed={isSelected}
-                  onClick={() => setSelectedGrade(opt.value)}
-                  className={`px-3 py-2.5 text-xs sm:text-sm font-semibold rounded-lg border transition-colors cursor-pointer whitespace-nowrap ${
-                    isSelected
-                      ? 'bg-sky-700 text-white border-sky-700'
-                      : 'bg-white text-slate-800 border-slate-300 hover:border-sky-600 hover:bg-sky-50/60'
-                  }`}
-                >
-                  {opt.shortLabel}
-                </button>
-              );
-            })}
-          </div>
+          {selectedGoal === 'adult_science' ? (
+            <div className="p-3.5 rounded-xl border border-sky-200 bg-sky-50/70 text-xs text-slate-700 leading-relaxed space-y-1">
+              <p className="font-semibold text-sky-900">
+                4 Animated Courses · 20 Everyday Science Stories (हिंदी + Hinglish)
+              </p>
+              <p>
+                Body &amp; Health · Kitchen Chemistry · Electricity &amp; Gadgets · Nature &amp; Space
+              </p>
+            </div>
+          ) : (
+            <div
+              className={`grid gap-2 ${
+                selectedGoal === 'backup'
+                  ? 'grid-cols-1 sm:grid-cols-3'
+                  : 'grid-cols-3 sm:grid-cols-4'
+              }`}
+            >
+              {levelOptions.map((opt) => {
+                const isSelected = selectedGrade === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    disabled={busy}
+                    aria-pressed={isSelected}
+                    onClick={() => setSelectedGrade(opt.value)}
+                    className={`px-3 py-2.5 text-xs sm:text-sm font-semibold rounded-lg border transition-colors cursor-pointer whitespace-nowrap ${
+                      isSelected
+                        ? 'bg-sky-700 text-white border-sky-700'
+                        : 'bg-white text-slate-800 border-slate-300 hover:border-sky-600 hover:bg-sky-50/60'
+                    }`}
+                  >
+                    {opt.shortLabel}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </fieldset>
 
         <div className="pt-2 space-y-3 border-t border-slate-200">
@@ -242,7 +301,11 @@ export const StudentClassPickerModal: React.FC<
                 ? 'Connecting...'
                 : mode === 'signup'
                 ? `Continue with Google (${formatGradeLevelLabel(selectedGrade)} · ${
-                    selectedGoal === 'backup' ? 'Backup' : 'In Class'
+                    selectedGoal === 'adult_science'
+                      ? 'Adult Science'
+                      : selectedGoal === 'backup'
+                      ? 'Backup'
+                      : 'In Class'
                   })`
                 : `Save ${formatGradeLevelLabel(selectedGrade)} & Enter Classroom`}
             </span>

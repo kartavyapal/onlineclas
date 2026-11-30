@@ -65,12 +65,13 @@ service cloud.firestore {
         'class-7',
         'class-8',
         'class-9',
-        'class-10'
+        'class-10',
+        'adult-science'
       ];
     }
 
     function isValidLearningGoal(goal) {
-      return goal is string && goal in ['studying_in_class', 'backup'];
+      return goal is string && goal in ['studying_in_class', 'backup', 'adult_science'];
     }
 
     function incoming() {
@@ -102,6 +103,7 @@ service cloud.firestore {
           'previousProfession',
           'gradeLevel',
           'learningGoal',
+          'preferredLanguage',
           'photoUrl',
           'createdAt',
           'updatedAt'
@@ -124,6 +126,7 @@ service cloud.firestore {
         data.previousProfession.size() <= 100 &&
         (!('gradeLevel' in data) || isValidGradeLevel(data.gradeLevel)) &&
         (!('learningGoal' in data) || isValidLearningGoal(data.learningGoal)) &&
+        (!('preferredLanguage' in data) || (data.preferredLanguage is string && data.preferredLanguage in ['hi', 'hinglish'])) &&
         (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 1000)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -210,10 +213,10 @@ service cloud.firestore {
         (!('learningGoal' in data) || isValidLearningGoal(data.learningGoal)) &&
         data.completedModules is int &&
         data.completedModules >= 0 &&
-        data.completedModules <= 100 &&
+        data.completedModules <= 5000 &&
         data.totalModules is int &&
         data.totalModules >= 1 &&
-        data.totalModules <= 100 &&
+        data.totalModules <= 5000 &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -306,6 +309,7 @@ service cloud.firestore {
           'previousProfession',
           'gradeLevel',
           'learningGoal',
+          'preferredLanguage',
           'photoUrl',
           'createdAt',
           'updatedAt'

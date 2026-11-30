@@ -30,12 +30,14 @@ import {
   EmailAccountRecord,
   GradeLevel,
   LearningGoal,
+  LectureLanguageMode,
   LiveClassRecord,
   LiveClassStatus,
   LiveClassStreamType,
   PublishedCourseModuleRecord,
   sanitizeGradeLevel,
   sanitizeLearningGoal,
+  sanitizeLectureLanguage,
   SOLE_TEACHER_EMAIL,
   SOLE_TEACHER_NAME,
   StudentDirectoryRecord,
@@ -257,6 +259,10 @@ export async function syncUserProfile(
             sanitizeLearningGoal(existingData.learningGoal) ||
             'studying_in_class'
           : undefined;
+      const existingLang =
+        typeof existingData.preferredLanguage === 'string'
+          ? sanitizeLectureLanguage(existingData.preferredLanguage)
+          : undefined;
 
       await updateDoc(profileRef, {
         displayName: savedDisplayName,
@@ -266,6 +272,7 @@ export async function syncUserProfile(
         previousProfession,
         gradeLevel,
         ...(learningGoal ? { learningGoal } : {}),
+        ...(existingLang ? { preferredLanguage: existingLang } : {}),
         ...(photoUrl ? { photoUrl } : {}),
         ...(!existingData.createdAt ? { createdAt: serverTimestamp() } : {}),
         updatedAt: serverTimestamp(),
@@ -283,8 +290,8 @@ export async function syncUserProfile(
           previousProfession,
           gradeLevel,
           ...(learningGoal ? { learningGoal } : {}),
-          completedModules: Math.max(0, Math.min(100, completedModules)),
-          totalModules: Math.max(1, Math.min(100, totalModules)),
+          completedModules: Math.max(0, Math.min(5000, completedModules)),
+          totalModules: Math.max(1, Math.min(5000, totalModules)),
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
@@ -297,8 +304,8 @@ export async function syncUserProfile(
           previousProfession,
           gradeLevel,
           ...(learningGoal ? { learningGoal } : {}),
-          completedModules: Math.max(0, Math.min(100, completedModules)),
-          totalModules: Math.max(1, Math.min(100, totalModules)),
+          completedModules: Math.max(0, Math.min(5000, completedModules)),
+          totalModules: Math.max(1, Math.min(5000, totalModules)),
           ...(!existingDir.createdAt ? { createdAt: serverTimestamp() } : {}),
           updatedAt: serverTimestamp(),
         });
@@ -339,6 +346,10 @@ export async function syncUserProfile(
         previousProfession,
         gradeLevel,
         learningGoal,
+        preferredLanguage:
+          !isNewProfile && typeof snap.data()?.preferredLanguage === 'string'
+            ? sanitizeLectureLanguage(snap.data()?.preferredLanguage)
+            : undefined,
         photoUrl: photoUrl || undefined,
       },
     };
@@ -355,6 +366,7 @@ export async function updateUserProfileDetails(
     previousProfession: string;
     gradeLevel?: GradeLevel;
     learningGoal?: LearningGoal;
+    preferredLanguage?: LectureLanguageMode;
   },
   completedModules: number,
   totalModules: number,
@@ -373,6 +385,9 @@ export async function updateUserProfileDetails(
   const gradeLevel = sanitizeGradeLevel(updates.gradeLevel || 'class-10');
   const learningGoal =
     role === 'student' ? sanitizeLearningGoal(updates.learningGoal) : undefined;
+  const preferredLanguage = updates.preferredLanguage
+    ? sanitizeLectureLanguage(updates.preferredLanguage)
+    : undefined;
   const email = (user.email || 'unknown@example.com').slice(0, 254);
 
   try {
@@ -388,6 +403,7 @@ export async function updateUserProfileDetails(
         previousProfession,
         gradeLevel,
         ...(learningGoal ? { learningGoal } : {}),
+        ...(preferredLanguage ? { preferredLanguage } : {}),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -399,6 +415,7 @@ export async function updateUserProfileDetails(
         previousProfession,
         gradeLevel,
         ...(learningGoal ? { learningGoal } : {}),
+        ...(preferredLanguage ? { preferredLanguage } : {}),
         ...(!snap.data().createdAt ? { createdAt: serverTimestamp() } : {}),
         updatedAt: serverTimestamp(),
       });
@@ -419,8 +436,8 @@ export async function updateUserProfileDetails(
         previousProfession,
         gradeLevel,
         ...(learningGoal ? { learningGoal } : {}),
-        completedModules: Math.max(0, Math.min(100, completedModules)),
-        totalModules: Math.max(1, Math.min(100, totalModules)),
+        completedModules: Math.max(0, Math.min(5000, completedModules)),
+        totalModules: Math.max(1, Math.min(5000, totalModules)),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -432,8 +449,8 @@ export async function updateUserProfileDetails(
         previousProfession,
         gradeLevel,
         ...(learningGoal ? { learningGoal } : {}),
-        completedModules: Math.max(0, Math.min(100, Math.round(completedModules))),
-        totalModules: Math.max(1, Math.min(100, Math.round(totalModules))),
+        completedModules: Math.max(0, Math.min(5000, Math.round(completedModules))),
+        totalModules: Math.max(1, Math.min(5000, Math.round(totalModules))),
         ...(!dirSnap.data().createdAt ? { createdAt: serverTimestamp() } : {}),
         updatedAt: serverTimestamp(),
       });
@@ -490,6 +507,29 @@ export async function updateUserGradeLevel(
   }
 }
 
+export async function updateUserPreferredLanguage(
+  uidRaw: string,
+  languageRaw: LectureLanguageMode
+): Promise<void> {
+  const uid = sanitizeId(uidRaw);
+  const preferredLanguage = sanitizeLectureLanguage(languageRaw);
+  const profilePath = `users/${uid}/private/profile`;
+  try {
+    const profileRef = doc(db, 'users', uid, 'private', 'profile');
+    const snap = await getDoc(profileRef);
+    if (snap.exists()) {
+      const existing = snap.data();
+      await updateDoc(profileRef, {
+        preferredLanguage,
+        ...(!existing.createdAt ? { createdAt: serverTimestamp() } : {}),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, profilePath);
+  }
+}
+
 export async function syncDirectoryCompletionCounts(
   uidRaw: string,
   completedModules: number,
@@ -506,7 +546,8 @@ export async function syncDirectoryCompletionCounts(
       const existing = snap.data();
       const hasValidLearningGoal =
         existing.learningGoal === 'studying_in_class' ||
-        existing.learningGoal === 'backup';
+        existing.learningGoal === 'backup' ||
+        existing.learningGoal === 'adult_science';
       await updateDoc(dirRef, {
         ...(existing.role !== resolvedRole ? { role: resolvedRole } : {}),
         ...(!existing.createdAt ? { createdAt: serverTimestamp() } : {}),
@@ -530,8 +571,8 @@ export async function syncDirectoryCompletionCounts(
         ...('learningGoal' in existing && !hasValidLearningGoal
           ? { learningGoal: deleteField() }
           : {}),
-        completedModules: Math.max(0, Math.min(100, Math.round(completedModules))),
-        totalModules: Math.max(1, Math.min(100, Math.round(totalModules))),
+        completedModules: Math.max(0, Math.min(5000, Math.round(completedModules))),
+        totalModules: Math.max(1, Math.min(5000, Math.round(totalModules))),
         updatedAt: serverTimestamp(),
       });
     }
@@ -569,6 +610,10 @@ export function subscribeToUserProfile(
             ? 'all'
             : 'class-10',
         learningGoal: sanitizeLearningGoal(d.learningGoal),
+        preferredLanguage:
+          typeof d.preferredLanguage === 'string'
+            ? sanitizeLectureLanguage(d.preferredLanguage)
+            : undefined,
         photoUrl: typeof d.photoUrl === 'string' ? d.photoUrl : undefined,
       });
     },
@@ -719,6 +764,16 @@ export function subscribeToStudentDirectory(
       const list: StudentDirectoryRecord[] = [];
       snapshot.forEach((docSnap) => {
         const d = docSnap.data();
+        const rawCreated = d.createdAt as { toDate?: () => Date } | string | undefined;
+        const rawUpdated = d.updatedAt as { toDate?: () => Date } | string | undefined;
+        const createdAt =
+          typeof rawCreated === 'string'
+            ? rawCreated
+            : rawCreated?.toDate?.()?.toISOString?.();
+        const updatedAt =
+          typeof rawUpdated === 'string'
+            ? rawUpdated
+            : rawUpdated?.toDate?.()?.toISOString?.();
         list.push({
           uid: String(d.uid || docSnap.id),
           displayName: String(d.displayName || 'Student'),
@@ -732,6 +787,8 @@ export function subscribeToStudentDirectory(
           learningGoal: sanitizeLearningGoal(d.learningGoal),
           completedModules: Number(d.completedModules || 0),
           totalModules: Number(d.totalModules || 2),
+          createdAt,
+          updatedAt,
         });
       });
       onUpdate(list);

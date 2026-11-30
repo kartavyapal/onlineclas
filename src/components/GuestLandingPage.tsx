@@ -77,7 +77,9 @@ export const GuestLandingPage: React.FC<GuestLandingPageProps> = ({
   const [guestGrade, setGuestGrade] = useState<GradeLevel>('all');
 
   const filteredCourses =
-    guestGoal === 'backup'
+    guestGoal === 'adult_science'
+      ? courses.filter((c) => c.gradeLevel === 'adult-science')
+      : guestGoal === 'backup'
       ? courses.filter((c) => c.gradeLevel === guestGrade)
       : guestGrade === 'all'
       ? courses.filter((c) => isSchoolClassGradeLevel(c.gradeLevel))
@@ -85,7 +87,9 @@ export const GuestLandingPage: React.FC<GuestLandingPageProps> = ({
   const featuredCourses = filteredCourses.slice(0, 6);
 
   const filteredLiveClasses =
-    guestGoal === 'backup'
+    guestGoal === 'adult_science'
+      ? liveClasses.filter((c) => c.gradeLevel === 'adult-science')
+      : guestGoal === 'backup'
       ? liveClasses.filter((c) => c.gradeLevel === guestGrade)
       : guestGrade === 'all'
       ? liveClasses.filter((c) => isSchoolClassGradeLevel(c.gradeLevel))
@@ -278,9 +282,18 @@ export const GuestLandingPage: React.FC<GuestLandingPageProps> = ({
               <LogIn className="w-4 h-4" aria-hidden="true" />
               <span>
                 Continue as{' '}
-                {guestGoal === 'backup' ? 'Backup Learner' : 'Class Student'} (
+                {guestGoal === 'adult_science'
+                  ? 'Adult Science Learner'
+                  : guestGoal === 'backup'
+                  ? 'Backup Learner'
+                  : 'Class Student'}{' '}
+                (
                 {formatGradeLevelLabel(
-                  guestGrade === 'all' ? 'class-10' : guestGrade
+                  guestGoal === 'adult_science'
+                    ? 'adult-science'
+                    : guestGrade === 'all'
+                    ? 'class-10'
+                    : guestGrade
                 )}
                 )
               </span>
@@ -288,11 +301,11 @@ export const GuestLandingPage: React.FC<GuestLandingPageProps> = ({
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            <div className="lg:col-span-5 space-y-2">
+            <div className="lg:col-span-6 space-y-2">
               <p className="text-xs font-semibold text-slate-700">
                 1. Choose Your Learning Path
               </p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <button
                   type="button"
                   aria-pressed={guestGoal === 'studying_in_class'}
@@ -305,7 +318,7 @@ export const GuestLandingPage: React.FC<GuestLandingPageProps> = ({
                       setGuestGrade('all');
                     }
                   }}
-                  className={`p-3.5 rounded-xl border text-left transition-colors cursor-pointer space-y-1 ${
+                  className={`p-3 rounded-xl border text-left transition-colors cursor-pointer space-y-1 ${
                     guestGoal === 'studying_in_class'
                       ? 'bg-sky-50 border-sky-700 text-slate-900'
                       : 'bg-white border-slate-300 hover:border-sky-600 text-slate-700'
@@ -313,17 +326,46 @@ export const GuestLandingPage: React.FC<GuestLandingPageProps> = ({
                 >
                   <div className="flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-slate-900">
                     <BookOpen
-                      className={`w-4 h-4 ${
+                      className={`w-4 h-4 shrink-0 ${
                         guestGoal === 'studying_in_class'
                           ? 'text-sky-700'
                           : 'text-slate-500'
                       }`}
                       aria-hidden="true"
                     />
-                    <span>Studying in Class</span>
+                    <span>Class 1–10</span>
                   </div>
                   <p className="text-[11px] text-slate-600 leading-snug">
-                    Class 1–10 syllabus, live classes &amp; daily assessments.
+                    Full school syllabus &amp; daily tests.
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  aria-pressed={guestGoal === 'adult_science'}
+                  onClick={() => {
+                    setGuestGoal('adult_science');
+                    setGuestGrade('adult-science');
+                  }}
+                  className={`p-3 rounded-xl border text-left transition-colors cursor-pointer space-y-1 ${
+                    guestGoal === 'adult_science'
+                      ? 'bg-sky-50 border-sky-700 text-slate-900'
+                      : 'bg-white border-slate-300 hover:border-sky-600 text-slate-700'
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-slate-900">
+                    <Sparkles
+                      className={`w-4 h-4 shrink-0 ${
+                        guestGoal === 'adult_science'
+                          ? 'text-sky-700'
+                          : 'text-slate-500'
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <span>Adult Science</span>
+                  </div>
+                  <p className="text-[11px] text-slate-600 leading-snug">
+                    सरल हिंदी / Hinglish कार्टून विज्ञान।
                   </p>
                 </button>
 
@@ -340,7 +382,7 @@ export const GuestLandingPage: React.FC<GuestLandingPageProps> = ({
                       setGuestGrade('fresher');
                     }
                   }}
-                  className={`p-3.5 rounded-xl border text-left transition-colors cursor-pointer space-y-1 ${
+                  className={`p-3 rounded-xl border text-left transition-colors cursor-pointer space-y-1 ${
                     guestGoal === 'backup'
                       ? 'bg-sky-50 border-sky-700 text-slate-900'
                       : 'bg-white border-slate-300 hover:border-sky-600 text-slate-700'
@@ -348,63 +390,43 @@ export const GuestLandingPage: React.FC<GuestLandingPageProps> = ({
                 >
                   <div className="flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-slate-900">
                     <RotateCcw
-                      className={`w-4 h-4 ${
+                      className={`w-4 h-4 shrink-0 ${
                         guestGoal === 'backup'
                           ? 'text-sky-700'
                           : 'text-slate-500'
                       }`}
                       aria-hidden="true"
                     />
-                    <span>I Want to Learn Backup</span>
+                    <span>Learn Backup</span>
                   </div>
                   <p className="text-[11px] text-slate-600 leading-snug">
-                    Fresher, Intermediate, or Professional track.
+                    Fresher, Intermediate, or Pro.
                   </p>
                 </button>
               </div>
             </div>
 
-            <div className="lg:col-span-7 space-y-2">
+            <div className="lg:col-span-6 space-y-2">
               <p className="text-xs font-semibold text-slate-700">
-                {guestGoal === 'backup'
+                {guestGoal === 'adult_science'
+                  ? '2. Adult Simple Science (Hindi & Hinglish Cartoon Stories)'
+                  : guestGoal === 'backup'
                   ? '2. Select Your Backup Level'
                   : '2. Select Which Class You Are Studying In'}
               </p>
-              <div className="flex flex-wrap gap-2">
-                {guestGoal === 'backup' ? (
-                  BACKUP_LEVEL_OPTIONS.map((opt) => {
-                    const active = guestGrade === opt.value;
-                    return (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => setGuestGrade(opt.value)}
-                        className={`px-4 py-2 text-xs sm:text-sm font-semibold rounded-lg border transition-colors cursor-pointer whitespace-nowrap ${
-                          active
-                            ? 'bg-sky-700 text-white border-sky-700'
-                            : 'bg-white text-slate-700 border-slate-300 hover:border-sky-600 hover:bg-sky-50/50'
-                        }`}
-                      >
-                        {opt.shortLabel}
-                      </button>
-                    );
-                  })
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      aria-pressed={guestGrade === 'all'}
-                      onClick={() => setGuestGrade('all')}
-                      className={`px-3 py-2 text-xs font-semibold rounded-lg border transition-colors cursor-pointer whitespace-nowrap ${
-                        guestGrade === 'all'
-                          ? 'bg-sky-700 text-white border-sky-700'
-                          : 'bg-white text-slate-700 border-slate-300 hover:border-sky-600 hover:bg-sky-50/50'
-                      }`}
-                    >
-                      All Classes
-                    </button>
-                    {CLASS_ONLY_OPTIONS.map((opt) => {
+              {guestGoal === 'adult_science' ? (
+                <div className="p-3.5 rounded-xl border border-sky-200 bg-sky-50/70 text-xs text-slate-700 leading-relaxed space-y-1">
+                  <p className="font-semibold text-sky-900">
+                    बड़ों के लिए 4 सरल विज्ञान कोर्स · 20 कार्टून कहानियाँ
+                  </p>
+                  <p>
+                    हमारा शरीर · रसोई का विज्ञान · बिजली व गैजेट्स · प्रकृति व अंतरिक्ष — हिंदी या Hinglish भाषा चुनें।
+                  </p>
+                </div>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  {guestGoal === 'backup' ? (
+                    BACKUP_LEVEL_OPTIONS.map((opt) => {
                       const active = guestGrade === opt.value;
                       return (
                         <button
@@ -412,7 +434,7 @@ export const GuestLandingPage: React.FC<GuestLandingPageProps> = ({
                           type="button"
                           aria-pressed={active}
                           onClick={() => setGuestGrade(opt.value)}
-                          className={`px-3 py-2 text-xs font-semibold rounded-lg border transition-colors cursor-pointer whitespace-nowrap ${
+                          className={`px-4 py-2 text-xs sm:text-sm font-semibold rounded-lg border transition-colors cursor-pointer whitespace-nowrap ${
                             active
                               ? 'bg-sky-700 text-white border-sky-700'
                               : 'bg-white text-slate-700 border-slate-300 hover:border-sky-600 hover:bg-sky-50/50'
@@ -421,10 +443,43 @@ export const GuestLandingPage: React.FC<GuestLandingPageProps> = ({
                           {opt.shortLabel}
                         </button>
                       );
-                    })}
-                  </>
-                )}
-              </div>
+                    })
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        aria-pressed={guestGrade === 'all'}
+                        onClick={() => setGuestGrade('all')}
+                        className={`px-3 py-2 text-xs font-semibold rounded-lg border transition-colors cursor-pointer whitespace-nowrap ${
+                          guestGrade === 'all'
+                            ? 'bg-sky-700 text-white border-sky-700'
+                            : 'bg-white text-slate-700 border-slate-300 hover:border-sky-600 hover:bg-sky-50/50'
+                        }`}
+                      >
+                        All Classes
+                      </button>
+                      {CLASS_ONLY_OPTIONS.map((opt) => {
+                        const active = guestGrade === opt.value;
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => setGuestGrade(opt.value)}
+                            className={`px-3 py-2 text-xs font-semibold rounded-lg border transition-colors cursor-pointer whitespace-nowrap ${
+                              active
+                                ? 'bg-sky-700 text-white border-sky-700'
+                                : 'bg-white text-slate-700 border-slate-300 hover:border-sky-600 hover:bg-sky-50/50'
+                            }`}
+                          >
+                            {opt.shortLabel}
+                          </button>
+                        );
+                      })}
+                    </>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         </section>

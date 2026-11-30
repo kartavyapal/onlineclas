@@ -1,10 +1,24 @@
 import React from 'react';
-import { CheckCircle2, PlayCircle, Scissors, Trash2 } from 'lucide-react';
-import { CourseLesson } from '../types/course';
-import { DEFAULT_ANIMATED_VIDEO_URL } from '../data/initialCourse';
+import {
+  BookOpen,
+  CheckCircle2,
+  PlayCircle,
+  Scissors,
+  Sparkles,
+  Trash2,
+} from 'lucide-react';
+import {
+  CourseLesson,
+  CourseRecord,
+  LectureLanguageMode,
+} from '../types/course';
 import { StreamVideoPlayer } from './StreamVideoPlayer';
+import { AnimatedLecturePlayer } from './AnimatedLecturePlayer';
+import { isClass1To10AnimatedLesson } from '../utils/class1To10LectureContent';
+import { getAdultScienceMetaByLessonId } from '../data/adultScienceCourses';
 
 interface VideoStageProps {
+  activeCourse?: CourseRecord;
   lessons: CourseLesson[];
   activeLesson: CourseLesson | undefined;
   activeLessonId: string;
@@ -17,9 +31,13 @@ interface VideoStageProps {
   isTeacher: boolean;
   onRemoveLesson: (lesson: CourseLesson) => void;
   onEditLessonTrim?: (lesson: CourseLesson) => void;
+  languageMode?: LectureLanguageMode;
+  onChangeLanguageMode?: (lang: LectureLanguageMode) => void;
+  onOpenQuickQuiz?: () => void;
 }
 
 export const VideoStage: React.FC<VideoStageProps> = ({
+  activeCourse,
   lessons,
   activeLesson,
   activeLessonId,
@@ -32,6 +50,9 @@ export const VideoStage: React.FC<VideoStageProps> = ({
   isTeacher,
   onRemoveLesson,
   onEditLessonTrim,
+  languageMode = 'hi',
+  onChangeLanguageMode,
+  onOpenQuickQuiz,
 }) => {
   const canDeleteLesson = (_lesson: CourseLesson) => isTeacher;
 
@@ -122,7 +143,10 @@ export const VideoStage: React.FC<VideoStageProps> = ({
                     </span>
                   </div>
                   <p className="text-sm font-semibold text-slate-900 truncate">
-                    {lesson.title}
+                    {(() => {
+                      const adultMeta = getAdultScienceMetaByLessonId(lesson.id);
+                      return adultMeta ? adultMeta.title[languageMode] : lesson.title;
+                    })()}
                   </p>
                 </button>
 
@@ -143,12 +167,18 @@ export const VideoStage: React.FC<VideoStageProps> = ({
         )}
       </div>
 
-      {/* Interactive Video / Concept Study Theater */}
+      {/* Interactive Video / Animated Lecture / Study Guide Stage */}
       {activeLesson ? (
+        (() => {
+          const isAnimatedClassLecture = isClass1To10AnimatedLesson(
+            activeLesson,
+            activeCourse
+          );
+          return (
         <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-          <div className="bg-slate-950 aspect-video w-full relative flex items-center justify-center">
-            {activeLesson.sourceType === 'external_stream' &&
-            activeLesson.mediaKey ? (
+          {activeLesson.sourceType === 'external_stream' &&
+          activeLesson.mediaKey ? (
+            <div className="bg-slate-950 aspect-video w-full relative flex items-center justify-center">
               <StreamVideoPlayer
                 key={activeLesson.id}
                 mediaKey={activeLesson.mediaKey}
@@ -161,52 +191,103 @@ export const VideoStage: React.FC<VideoStageProps> = ({
                   onStreamProgress(activeLesson.id, pct)
                 }
               />
-            ) : (
-              <div className="relative w-full h-full">
-                <video
-                  ref={videoRef}
-                  key={activeLesson.id}
-                  src={activeLesson.videoUrl || DEFAULT_ANIMATED_VIDEO_URL}
-                  poster={activeLesson.posterUrl || undefined}
-                  controls
-                  controlsList="nodownload"
-                  playsInline
-                  preload="metadata"
-                  onLoadedMetadata={() => {
-                    if (
-                      videoRef.current &&
-                      activeLesson.clipStartSec &&
-                      activeLesson.clipStartSec > 0
-                    ) {
-                      videoRef.current.currentTime = activeLesson.clipStartSec;
-                    }
-                  }}
-                  onTimeUpdate={() => {
-                    enforceVideoTrim(activeLesson);
-                    onVideoTimeUpdate();
-                  }}
-                  className="w-full h-full object-contain"
-                >
-                  Your browser does not support HTML5 video playback.
-                </video>
-                {activeLesson.maskSubscribeOverlay && (
-                  <div
-                    aria-hidden="true"
-                    className="absolute inset-x-0 bottom-12 h-10 bg-slate-950/90 border-t border-white/5 px-4 flex items-center justify-between pointer-events-none"
+            </div>
+          ) : isAnimatedClassLecture ? (
+            <AnimatedLecturePlayer
+              key={activeLesson.id}
+              lesson={activeLesson}
+              course={activeCourse}
+              languageMode={languageMode}
+              onChangeLanguageMode={onChangeLanguageMode}
+              onProgressPercent={(pct) =>
+                onStreamProgress(activeLesson.id, pct)
+              }
+            />
+          ) : (
+            <div className="bg-slate-950 aspect-video w-full relative flex items-center justify-center">
+              {activeLesson.videoUrl ? (
+                <div className="relative w-full h-full">
+                  <video
+                    ref={videoRef}
+                    key={activeLesson.id}
+                    src={activeLesson.videoUrl}
+                    poster={activeLesson.posterUrl || undefined}
+                    controls
+                    controlsList="nodownload"
+                    playsInline
+                    preload="metadata"
+                    onLoadedMetadata={() => {
+                      if (
+                        videoRef.current &&
+                        activeLesson.clipStartSec &&
+                        activeLesson.clipStartSec > 0
+                      ) {
+                        videoRef.current.currentTime = activeLesson.clipStartSec;
+                      }
+                    }}
+                    onTimeUpdate={() => {
+                      enforceVideoTrim(activeLesson);
+                      onVideoTimeUpdate();
+                    }}
+                    className="w-full h-full object-contain"
                   >
-                    <span className="text-[11px] font-medium text-slate-300 truncate">
+                    Your browser does not support HTML5 video playback.
+                  </video>
+                  {activeLesson.maskSubscribeOverlay && (
+                    <div
+                      aria-hidden="true"
+                      className="absolute inset-x-0 bottom-12 h-10 bg-slate-950/90 border-t border-white/5 px-4 flex items-center justify-between pointer-events-none"
+                    >
+                      <span className="text-[11px] font-medium text-slate-300 truncate">
+                        {activeLesson.title}
+                      </span>
+                      <span className="text-[10px] font-mono uppercase tracking-wider text-sky-300">
+                        Gyana Pulse Verified
+                      </span>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="w-full h-full bg-slate-900 p-6 sm:p-8 flex flex-col justify-between text-left overflow-y-auto">
+                  <div className="space-y-2 max-w-2xl">
+                    <div className="flex items-center gap-2 text-xs text-sky-300 font-medium">
+                      <BookOpen className="w-4 h-4" aria-hidden="true" />
+                      <span>Study Guide</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-mono tabular-nums">{activeLesson.durationLabel}</span>
+                    </div>
+                    <h3 className="font-display text-lg sm:text-2xl font-semibold text-white">
                       {activeLesson.title}
-                    </span>
-                    <span className="text-[10px] font-mono uppercase tracking-wider text-sky-300">
-                      Gyana Pulse Verified
-                    </span>
+                    </h3>
+                    <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                      {activeLesson.topicContext || activeLesson.subtitle}
+                    </p>
                   </div>
-                )}
-              </div>
-            )}
-          </div>
 
-          {activeLesson.keyTopics && activeLesson.keyTopics.length > 0 && (
+                  {activeLesson.keyTopics && activeLesson.keyTopics.length > 0 && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-4">
+                      {activeLesson.keyTopics.slice(0, 4).map((topic, idx) => (
+                        <div
+                          key={idx}
+                          className="px-3 py-2.5 rounded-lg bg-slate-950/70 border border-slate-800 text-xs text-slate-200"
+                        >
+                          <span className="font-mono text-sky-400 mr-2 tabular-nums">
+                            0{idx + 1}
+                          </span>
+                          <span>{topic}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {!isAnimatedClassLecture &&
+            activeLesson.videoUrl &&
+            activeLesson.keyTopics &&
+            activeLesson.keyTopics.length > 0 && (
             <div className="bg-slate-900 border-t border-slate-800 px-4 py-2.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
               {activeLesson.keyTopics.slice(0, 4).map((topic, idx) => {
                 const segmentSize = 100 / Math.min(4, activeLesson.keyTopics.length);
@@ -244,20 +325,53 @@ export const VideoStage: React.FC<VideoStageProps> = ({
                   </span>
                   <span aria-hidden="true">·</span>
                   <span>{activeLesson.durationLabel}</span>
-                  <span aria-hidden="true">·</span>
-                  <span className="font-mono tabular-nums">
-                    Watched {watchedPercent}%
-                  </span>
+                  {(Boolean(activeLesson.videoUrl) ||
+                    (activeLesson.sourceType === 'external_stream' &&
+                      Boolean(activeLesson.mediaKey))) && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-mono tabular-nums">
+                        Watched {watchedPercent}%
+                      </span>
+                    </>
+                  )}
                 </div>
                 <h2 className="font-display text-xl sm:text-2xl font-semibold text-slate-900">
-                  {activeLesson.title}
+                  {(() => {
+                    const adultMeta = getAdultScienceMetaByLessonId(activeLesson.id);
+                    return adultMeta
+                      ? adultMeta.title[languageMode]
+                      : activeLesson.title;
+                  })()}
                 </h2>
                 <p className="text-sm text-slate-600 leading-relaxed max-w-2xl">
-                  {activeLesson.subtitle}
+                  {(() => {
+                    const adultMeta = getAdultScienceMetaByLessonId(activeLesson.id);
+                    return adultMeta
+                      ? adultMeta.subtitle[languageMode]
+                      : activeLesson.subtitle;
+                  })()}
                 </p>
               </div>
 
               <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                {onOpenQuickQuiz && (
+                  <button
+                    type="button"
+                    onClick={onOpenQuickQuiz}
+                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-sm font-semibold text-sky-800 bg-sky-50 hover:bg-sky-100 border border-sky-200 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[44px]"
+                  >
+                    <Sparkles className="w-4 h-4" aria-hidden="true" />
+                    <span>
+                      {getAdultScienceMetaByLessonId(activeLesson.id)
+                        ? languageMode === 'hi'
+                          ? 'क्विक क्विज़ (3 सवाल)'
+                          : 'Quick Quiz (3 Qs)'
+                        : 'Quick Quiz'}
+                    </span>
+                  </button>
+                )}
+
                 {isTeacher ? (
                   <button
                     type="button"
@@ -325,7 +439,10 @@ export const VideoStage: React.FC<VideoStageProps> = ({
 
             <div className="pt-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600">
               <span>
-                Watch the video lecture and record your personal study notes in the right panel.
+                {activeLesson.videoUrl ||
+                (activeLesson.sourceType === 'external_stream' && activeLesson.mediaKey)
+                  ? 'Watch the full lecture with voice narration and review the complete study notes on the right.'
+                  : 'Review the study guide concepts and record your personal notes in the right panel.'}
               </span>
               <span className="font-mono font-medium tabular-nums">
                 {activeLesson.completed ? 'Status: Completed' : 'Status: In Progress'}
@@ -333,6 +450,8 @@ export const VideoStage: React.FC<VideoStageProps> = ({
             </div>
           </div>
         </div>
+          );
+        })()
       ) : (
         <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-sm text-slate-500">
           {isTeacher

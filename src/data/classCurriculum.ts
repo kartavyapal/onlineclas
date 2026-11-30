@@ -5,130 +5,20 @@ import {
   CourseRecord,
   formatGradeLevelLabel,
   GradeLevel,
+  isAdultScienceGradeLevel,
+  isBackupGradeLevel,
 } from '../types/course';
-import { DEFAULT_ANIMATED_VIDEO_URL } from './initialCourse';
+import {
+  CLASS_1_TO_10_EXTRA_COURSES,
+  CLASS_1_TO_10_EXTRA_LESSONS,
+} from './class1To10Subjects';
+import {
+  ADULT_SCIENCE_COURSES,
+  ADULT_SCIENCE_LESSONS,
+} from './adultScienceCourses';
 
 export const CLASS_STARTER_COURSES: CourseRecord[] = [
-  {
-    courseId: 'class-1-foundations',
-    title: 'Class 1 Foundations: Numbers, Phonics & Nature',
-    track: 'Class 1 Core Subjects',
-    gradeLevel: 'class-1',
-    description:
-      'Counting 1–100, addition & subtraction basics, English vowels & sentences, and living things around us.',
-    price: 0,
-    currency: 'INR',
-    isPublished: true,
-    isDefault: true,
-  },
-  {
-    courseId: 'class-2-foundations',
-    title: 'Class 2 Explorer: Arithmetic, Grammar & Seasons',
-    track: 'Class 2 Core Subjects',
-    gradeLevel: 'class-2',
-    description:
-      'Two-digit arithmetic, telling time, nouns & verbs, and weather & healthy habits.',
-    price: 0,
-    currency: 'INR',
-    isPublished: true,
-    isDefault: true,
-  },
-  {
-    courseId: 'class-3-foundations',
-    title: 'Class 3 Discovery: Multiplication, Plants & Maps',
-    track: 'Class 3 Core Subjects',
-    gradeLevel: 'class-3',
-    description:
-      'Multiplication tables, introductory fractions, plant parts & photosynthesis basics, and directions.',
-    price: 0,
-    currency: 'INR',
-    isPublished: true,
-    isDefault: true,
-  },
-  {
-    courseId: 'class-4-foundations',
-    title: 'Class 4 Core: Fractions, Matter & Indian Heritage',
-    track: 'Class 4 Core Subjects',
-    gradeLevel: 'class-4',
-    description:
-      'Fractions & perimeter, solids-liquids-gases, digestive system basics, and reading comprehension.',
-    price: 0,
-    currency: 'INR',
-    isPublished: true,
-    isDefault: true,
-  },
-  {
-    courseId: 'class-5-foundations',
-    title: 'Class 5 Mastery: Decimals, Solar System & Essay Skills',
-    track: 'Class 5 Core Subjects',
-    gradeLevel: 'class-5',
-    description:
-      'Decimals, percentages, planetary orbits, force & simple machines, and structured writing.',
-    price: 0,
-    currency: 'INR',
-    isPublished: true,
-    isDefault: true,
-  },
-  {
-    courseId: 'class-6-foundations',
-    title: 'Class 6 Bridge: Ratios, Basic Algebra & Electricity',
-    track: 'Class 6 Maths & Science',
-    gradeLevel: 'class-6',
-    description:
-      'Ratios, proportions, variables, electric circuits & magnets, and ancient civilizations.',
-    price: 0,
-    currency: 'INR',
-    isPublished: true,
-    isDefault: true,
-  },
-  {
-    courseId: 'class-7-foundations',
-    title: 'Class 7 Accelerator: Integers, Heat, Light & Civics',
-    track: 'Class 7 Maths & Science',
-    gradeLevel: 'class-7',
-    description:
-      'Integers & linear expressions, heat transfer, reflection & acids/bases, and civic governance.',
-    price: 0,
-    currency: 'INR',
-    isPublished: true,
-    isDefault: true,
-  },
-  {
-    courseId: 'class-8-foundations',
-    title: 'Class 8 Scholars: Equations, Force & Microorganisms',
-    track: 'Class 8 Maths & Science',
-    gradeLevel: 'class-8',
-    description:
-      'Linear equations, squares & cubes, force & pressure, crop science, and microorganisms.',
-    price: 0,
-    currency: 'INR',
-    isPublished: true,
-    isDefault: true,
-  },
-  {
-    courseId: 'class-9-foundations',
-    title: 'Class 9 Foundation: Polynomials, Motion & Atoms',
-    track: 'Class 9 High School',
-    gradeLevel: 'class-9',
-    description:
-      'Polynomials, coordinate geometry, Newton’s laws of motion, atomic structure, and cell biology.',
-    price: 0,
-    currency: 'INR',
-    isPublished: true,
-    isDefault: true,
-  },
-  {
-    courseId: 'class-10-boards',
-    title: 'Class 10 Board Prep: Quadratics, Reactions & Electricity',
-    track: 'Class 10 Board Exam Track',
-    gradeLevel: 'class-10',
-    description:
-      'Quadratic equations, trigonometry, chemical equations, Ohm’s law & optics, and life processes.',
-    price: 0,
-    currency: 'INR',
-    isPublished: true,
-    isDefault: true,
-  },
+  // Backup Courses Only (Excluded from Class 1–10 Animated Videos)
   {
     courseId: 'fresher-starter',
     title: 'Fresher Starter: Digital Fluency, Logic & Communication',
@@ -165,672 +55,24 @@ export const CLASS_STARTER_COURSES: CourseRecord[] = [
     isPublished: true,
     isDefault: true,
   },
+  ...CLASS_1_TO_10_EXTRA_COURSES,
+  ...ADULT_SCIENCE_COURSES,
 ];
 
 export const CLASS_STARTER_LESSONS: CourseLesson[] = [
-  // Class 1 (3 Modules)
-  {
-    id: 'starter-class-1-core',
-    courseId: 'class-1-foundations',
-    order: 1,
-    title: 'Class 1 Maths: Numbers 1–100 & Single-Digit Arithmetic',
-    subtitle: 'Forward/backward counting, tens & ones place value, addition & subtraction',
-    durationLabel: 'Class 1 · 00:20 Animated',
-    videoUrl: DEFAULT_ANIMATED_VIDEO_URL,
-    posterUrl: '',
-    sourceType: 'builtin',
-    topicContext:
-      'Class 1 Mathematics module covering counting from 1 to 100, comparing bigger and smaller numbers, tens/ones blocks, and single-digit addition and subtraction.',
-    keyTopics: [
-      'Counting forward and backward from 1 to 100 and number ordering',
-      'Place value basics: grouping objects into Tens and Ones',
-      'Single-digit addition and subtraction using visual number lines',
-      'Recognizing basic shapes: circle, square, triangle, and rectangle',
-    ],
-    personalNotes: '',
-    completed: false,
-  },
-  {
-    id: 'starter-class-1-english',
-    courseId: 'class-1-foundations',
-    order: 2,
-    title: 'Class 1 English: Vowels, Phonics & 3-Letter Words',
-    subtitle: 'Five vowels (A, E, I, O, U), consonant blends, and simple reading sentences',
-    durationLabel: 'Class 1 · 00:20 Animated',
-    videoUrl: DEFAULT_ANIMATED_VIDEO_URL,
-    posterUrl: '',
-    sourceType: 'builtin',
-    topicContext:
-      'Class 1 English Phonics module introducing the 5 English vowels, short vowel sounds, 3-letter CVC words, and forming neat short sentences with capital letters and full stops.',
-    keyTopics: [
-      'Identifying the five vowels (A, E, I, O, U) and 21 consonants',
-      'Building 3-letter CVC words like cat, pen, pin, box, and sun',
-      'Using "a" and "an" correctly before singular naming words',
-      'Starting sentences with a capital letter and ending with a full stop',
-    ],
-    personalNotes: '',
-    completed: false,
-  },
-  {
-    id: 'starter-class-1-evs',
-    courseId: 'class-1-foundations',
-    order: 3,
-    title: 'Class 1 EVS: Living Things, Plants & Our Surroundings',
-    subtitle: 'Living vs non-living things, plant needs, animals, and clean daily habits',
-    durationLabel: 'Class 1 · 00:20 Animated',
-    videoUrl: DEFAULT_ANIMATED_VIDEO_URL,
-    posterUrl: '',
-    sourceType: 'builtin',
-    topicContext:
-      'Class 1 Environmental Studies covering living vs non-living things, how plants need sunlight and water to grow, domestic and wild animals, and staying clean and healthy.',
-    keyTopics: [
-      'Difference between living things (grow, breathe) and non-living things',
-      'Why green plants need sunlight, air, soil, and water to grow',
-      'Animal homes, legs count, and foods animals eat',
-      'Personal hygiene, brushing teeth, and keeping classrooms clean',
-    ],
-    personalNotes: '',
-    completed: false,
-  },
-
-  // Class 2 (3 Modules)
-  {
-    id: 'starter-class-2-core',
-    courseId: 'class-2-foundations',
-    order: 1,
-    title: 'Class 2 Maths: Two-Digit Sums, Borrowing & Shapes',
-    subtitle: 'Carry-over addition, subtraction with borrowing, and 2D/3D patterns',
-    durationLabel: 'Class 2 · 00:20 Animated',
-    videoUrl: DEFAULT_ANIMATED_VIDEO_URL,
-    posterUrl: '',
-    sourceType: 'builtin',
-    topicContext:
-      'Class 2 Mathematics covering two-digit addition with carry-over, subtraction with regrouping, skip counting by 2s, 5s, and 10s, and flat vs solid shapes.',
-    keyTopics: [
-      'Adding and subtracting 2-digit numbers using Tens and Ones columns',
-      'Skip counting in 2s, 5s, and 10s up to 200',
-      'Even and odd numbers and comparing three-digit numbers',
-      'Identifying sides and corners of triangles, squares, and cubes',
-    ],
-    personalNotes: '',
-    completed: false,
-  },
-  {
-    id: 'starter-class-2-english',
-    courseId: 'class-2-foundations',
-    order: 2,
-    title: 'Class 2 English: Nouns, Verbs & Clear Sentences',
-    subtitle: 'Naming words, action words, singular/plural, and describing words',
-    durationLabel: 'Class 2 · 00:20 Animated',
-    videoUrl: DEFAULT_ANIMATED_VIDEO_URL,
-    posterUrl: '',
-    sourceType: 'builtin',
-    topicContext:
-      'Class 2 English Grammar focusing on nouns (person, place, animal, thing), action verbs, simple describing adjectives, and forming singular and plural nouns.',
-    keyTopics: [
-      'Identifying nouns for people, places, animals, and everyday objects',
-      'Spotting action words (verbs) like runs, writes, and jumps in sentences',
-      'Describing words (adjectives) for colour, size, and number',
-      'Converting singular nouns to plurals using -s and -es',
-    ],
-    personalNotes: '',
-    completed: false,
-  },
-  {
-    id: 'starter-class-2-evs',
-    courseId: 'class-2-foundations',
-    order: 3,
-    title: 'Class 2 EVS: Telling Time, Seasons & Healthy Habits',
-    subtitle: 'Reading analog clocks, calendar months, Indian seasons, and balanced meals',
-    durationLabel: 'Class 2 · 00:20 Animated',
-    videoUrl: DEFAULT_ANIMATED_VIDEO_URL,
-    posterUrl: '',
-    sourceType: 'builtin',
-    topicContext:
-      'Class 2 EVS & Life Skills covering reading hours and 60-minute intervals on a clock, days of the week, Summer/Monsoon/Winter seasons, and nutritious food groups.',
-    keyTopics: [
-      'Reading hour hand and minute hand on an analog clock (60 minutes = 1 hour)',
-      'Days of the week, months of the year, and leap year basics',
-      'Seasonal weather changes: Summer, Monsoon, Winter, and Spring',
-      'Balanced meals, clean drinking water, and road safety rules',
-    ],
-    personalNotes: '',
-    completed: false,
-  },
-
-  // Class 3 (3 Modules)
-  {
-    id: 'starter-class-3-core',
-    courseId: 'class-3-foundations',
-    order: 1,
-    title: 'Class 3 Maths: Multiplication, Division & Unit Fractions',
-    subtitle: 'Times tables 2–12, equal sharing division, and halves/quarters',
-    durationLabel: 'Class 3 · 00:20 Animated',
-    videoUrl: DEFAULT_ANIMATED_VIDEO_URL,
-    posterUrl: '',
-    sourceType: 'builtin',
-    topicContext:
-      'Class 3 Mathematics module teaching multiplication as repeated addition, division as equal grouping, and understanding unit fractions like 1/2, 1/3, and 1/4.',
-    keyTopics: [
-      'Mastering multiplication tables 2 to 12 as repeated addition',
-      'Solving division problems using equal groups and remainder checks',
-      'Understanding numerator and denominator in 1/2, 1/3, and 1/4',
-      'Measuring length in centimetres/metres and weight in grams/kilograms',
-    ],
-    personalNotes: '',
-    completed: false,
-  },
-  {
-    id: 'starter-class-3-science',
-    courseId: 'class-3-foundations',
-    order: 2,
-    title: 'Class 3 Science: Plant Parts, Leaves & Animal Habitats',
-    subtitle: 'How roots, stems, leaves, and seeds work together in nature',
-    durationLabel: 'Class 3 · 00:20 Animated',
-    videoUrl: DEFAULT_ANIMATED_VIDEO_URL,
-    posterUrl: '',
-    sourceType: 'builtin',
-    topicContext:
-      'Class 3 Science covering root water absorption, stem transport, how green leaves make food using sunlight, seed germination, and herbivore/carnivore/omnivore diets.',
-    keyTopics: [
-      'Roots absorbing water & minerals and anchoring plants in soil',
-      'Stems carrying water upward and green leaves making plant food',
-      'Parts of a flower and how seeds germinate into baby plants',
-      'Animal feeding habits: herbivores, carnivores, and omnivores',
-    ],
-    personalNotes: '',
-    completed: false,
-  },
-  {
-    id: 'starter-class-3-english',
-    courseId: 'class-3-foundations',
-    order: 3,
-    title: 'Class 3 English & Social: Grammar, Plurals & Directions',
-    subtitle: 'Irregular plurals, pronouns, cardinal directions (N/S/E/W), and simple maps',
-    durationLabel: 'Class 3 · 00:20 Animated',
-    videoUrl: DEFAULT_ANIMATED_VIDEO_URL,
-    posterUrl: '',
-    sourceType: 'builtin',
-    topicContext:
-      'Class 3 Language & Social Studies covering irregular plurals like child/children, pronouns, reading simple neighbourhood maps, and locating North, South, East, and West.',
-    keyTopics: [
-      'Irregular plurals (child → children, tooth → teeth) and pronouns',
-      'Past, present, and future verb forms in short everyday sentences',
-      'Finding North, South, East, and West using the rising Sun',
-      'Reading map symbols, landmarks, and community helper roles',
-    ],
-    personalNotes: '',
-    completed: false,
-  },
-
-  // Class 4 (3 Modules)
-  {
-    id: 'starter-class-4-core',
-    courseId: 'class-4-foundations',
-    order: 1,
-    title: 'Class 4 Maths: Equivalent Fractions, Division & Perimeter',
-    subtitle: 'Adding like fractions, factors/multiples, and rectangle/square perimeter',
-    durationLabel: 'Class 4 · 00:20 Animated',
-    videoUrl: DEFAULT_ANIMATED_VIDEO_URL,
-    posterUrl: '',
-    sourceType: 'builtin',
-    topicContext:
-      'Class 4 Mathematics on equivalent and like fractions, long division by 1-digit and 2-digit numbers, factors and multiples, and computing perimeter of squares and rectangles.',
-    keyTopics: [
-      'Finding equivalent fractions and adding/subtracting like fractions',
-      'Long division (such as 144 ÷ 12) and checking with multiplication',
-      'Factors, multiples, and prime vs composite numbers up to 50',
-      'Calculating perimeter of squares (4 × side) and rectangles',
-    ],
-    personalNotes: '',
-    completed: false,
-  },
-  {
-    id: 'starter-class-4-science',
-    courseId: 'class-4-foundations',
-    order: 2,
-    title: 'Class 4 Science: States of Matter, Breathing & Digestion',
-    subtitle: 'Solids, liquids & gases, water cycle, heart & lungs, and digestion',
-    durationLabel: 'Class 4 · 00:20 Animated',
-    videoUrl: DEFAULT_ANIMATED_VIDEO_URL,
-    posterUrl: '',
-    sourceType: 'builtin',
-    topicContext:
-      'Class 4 Science covering properties of solids, liquids, and gases, evaporation and condensation in the water cycle, oxygen breathing, blood circulation, and digestion.',
-    keyTopics: [
-      'Solids (fixed shape), liquids (fixed volume, flow), and gases (expand freely)',
-      'Human heart pumping blood and lungs taking in oxygen',
-      'Human digestive path: mouth, food pipe, stomach, and intestines',
-      'Water cycle stages: evaporation, condensation, and precipitation',
-    ],
-    personalNotes: '',
-    completed: false,
-  },
-  {
-    id: 'starter-class-4-english',
-    courseId: 'class-4-foundations',
-    order: 3,
-    title: 'Class 4 English & Heritage: Paragraphs & Indian Geography',
-    subtitle: 'Structured paragraph writing, comprehension, and rivers & landforms of India',
-    durationLabel: 'Class 4 · 00:20 Animated',
-    videoUrl: DEFAULT_ANIMATED_VIDEO_URL,
-    posterUrl: '',
-    sourceType: 'builtin',
-    topicContext:
-      'Class 4 English & Heritage combining clear paragraph writing, reading comprehension skills, and India’s major mountains, plains, rivers, and cultural diversity.',
-    keyTopics: [
-      'Writing well-structured paragraphs with topic sentences and punctuation',
-      'Reading passages and answering inference questions accurately',
-      'Major landforms of India: Himalayas, Northern Plains, and Coastal Plains',
-      'Protecting forests, clean rivers, and local heritage monuments',
-    ],
-    personalNotes: '',
-    completed: false,
-  },
-
-  // Class 5 (3 Modules)
-  {
-    id: 'starter-class-5-core',
-    courseId: 'class-5-foundations',
-    order: 1,
-    title: 'Class 5 Maths: Decimals, Percentages & Area vs Perimeter',
-    subtitle: 'Fraction-to-decimal conversion, percentage basics, and area = length × breadth',
-    durationLabel: 'Class 5 · 00:20 Animated',
-    videoUrl: DEFAULT_ANIMATED_VIDEO_URL,
-    posterUrl: '',
-    sourceType: 'builtin',
-    topicContext:
-      'Class 5 Mathematics covering tenths/hundredths decimals, converting fractions like 3/4 to 0.75, calculating percentages (25% of 200), and computing area vs perimeter.',
-    keyTopics: [
-      'Decimal place value (tenths, hundredths) and fraction conversion',
-      'Calculating percentages of quantities and simple profit/loss',
-      'Computing area of rectangles (length × breadth) and squares',
-      'Types of angles: acute, right (90°), obtuse, and straight angles',
-    ],
-    personalNotes: '',
-    completed: false,
-  },
-  {
-    id: 'starter-class-5-science',
-    courseId: 'class-5-foundations',
-    order: 2,
-    title: 'Class 5 Science: Solar System, Earth’s Motion & Machines',
-    subtitle: 'The 8 planets, rotation vs revolution, and 6 simple machines',
-    durationLabel: 'Class 5 · 00:20 Animated',
-    videoUrl: DEFAULT_ANIMATED_VIDEO_URL,
-    posterUrl: '',
-    sourceType: 'builtin',
-    topicContext:
-      'Class 5 Science exploring the 8 planets of the Solar System, Earth’s 24-hour rotation vs 365-day revolution, lunar phases, and simple machines like levers and pulleys.',
-    keyTopics: [
-      'Order and features of the 8 planets orbiting the Sun (including Mars)',
-      'Earth’s 24-hour rotation (day/night) vs 365-day revolution (seasons)',
-      'Simple machines: lever, pulley, inclined plane, wedge, screw, wheel-and-axle',
-      'Skeleton, joints, and nervous system reflex actions',
-    ],
-    personalNotes: '',
-    completed: false,
-  },
-  {
-    id: 'starter-class-5-english',
-    courseId: 'class-5-foundations',
-    order: 3,
-    title: 'Class 5 English & Logic: Essay Skills & Data Charts',
-    subtitle: 'Short essay organization, prepositions/conjunctions, and reading bar graphs',
-    durationLabel: 'Class 5 · 00:20 Animated',
-    videoUrl: DEFAULT_ANIMATED_VIDEO_URL,
-    posterUrl: '',
-    sourceType: 'builtin',
-    topicContext:
-      'Class 5 Language & Reasoning covering structured 3-paragraph essays, conjunctions and prepositions, synonyms/antonyms, and interpreting tally and bar charts.',
-    keyTopics: [
-      'Planning introduction, body, and conclusion in short essays',
-      'Using conjunctions (and, but, because) and prepositions accurately',
-      'Vocabulary building with prefixes, suffixes, and synonyms',
-      'Reading bar charts and pictorial data tables cleanly',
-    ],
-    personalNotes: '',
-    completed: false,
-  },
-
-  // Class 6 (3 Modules)
-  {
-    id: 'starter-class-6-core',
-    courseId: 'class-6-foundations',
-    order: 1,
-    title: 'Class 6 Maths: Ratios, LCM/HCF & Algebraic Variables',
-    subtitle: 'Ratio simplification, unitary method, LCM/HCF, and expressions with x & y',
-    durationLabel: 'Class 6 · 00:20 Animated',
-    videoUrl: DEFAULT_ANIMATED_VIDEO_URL,
-    posterUrl: '',
-    sourceType: 'builtin',
-    topicContext:
-      'Class 6 Mathematics introducing ratio simplification (18:24 = 3:4), unitary method problems, LCM & HCF of whole numbers, and solving basic equations like 5x = 35.',
-    keyTopics: [
-      'Writing and simplifying ratios (a:b) and solving unitary method problems',
-      'Prime factorization to find LCM and HCF of two numbers',
-      'Representing unknown numbers with algebraic variables (x, y)',
-      'Symmetry, line segments, and basic geometric constructions',
-    ],
-    personalNotes: '',
-    completed: false,
-  },
-  {
-    id: 'starter-class-6-science',
-    courseId: 'class-6-foundations',
-    order: 2,
-    title: 'Class 6 Science: Electric Circuits, Magnets & Nutrition',
-    subtitle: 'Conductors vs insulators, magnetic poles, and essential vitamins',
-    durationLabel: 'Class 6 · 00:20 Animated',
-    videoUrl: DEFAULT_ANIMATED_VIDEO_URL,
-    posterUrl: '',
-    sourceType: 'builtin',
-    topicContext:
-      'Class 6 Science covering closed electric circuits, copper conductors vs rubber insulators, attraction/repulsion of magnetic poles, and nutrients/vitamins like Vitamin C.',
-    keyTopics: [
-      'Open vs closed electric circuits, cells, switches, and bulbs',
-      'Conductors (copper, aluminum) vs insulators (rubber, dry wood)',
-      'Magnetic poles: like poles repel (N–N), opposite poles attract (N–S)',
-      'Balanced diet, carbohydrates, proteins, and vitamin deficiency diseases',
-    ],
-    personalNotes: '',
-    completed: false,
-  },
-  {
-    id: 'starter-class-6-social',
-    courseId: 'class-6-foundations',
-    order: 3,
-    title: 'Class 6 Social & Computing: Ancient Civilizations & Logic',
-    subtitle: 'Indus Valley cities, local Panchayati Raj governance, and binary/digital basics',
-    durationLabel: 'Class 6 · 00:20 Animated',
-    videoUrl: DEFAULT_ANIMATED_VIDEO_URL,
-    posterUrl: '',
-    sourceType: 'builtin',
-    topicContext:
-      'Class 6 Social Studies & Digital Literacy exploring early river valley civilizations (Harappa/Mohenjo-daro), rural and urban local governance, and step-by-step computer logic.',
-    keyTopics: [
-      'Town planning and trade in the Indus Valley Civilization',
-      'Latitudes, longitudes, and Earth’s time zones',
-      'Panchayati Raj and municipal local governance in India',
-      'Input–Process–Output model and basic flowchart logic',
-    ],
-    personalNotes: '',
-    completed: false,
-  },
-
-  // Class 7 (3 Modules)
-  {
-    id: 'starter-class-7-core',
-    courseId: 'class-7-foundations',
-    order: 1,
-    title: 'Class 7 Maths: Integers, Triangles & Linear Expressions',
-    subtitle: 'Positive/negative integer rules, angle-sum 180°, and algebraic expressions',
-    durationLabel: 'Class 7 · 00:20 Animated',
-    videoUrl: DEFAULT_ANIMATED_VIDEO_URL,
-    posterUrl: '',
-    sourceType: 'builtin',
-    topicContext:
-      'Class 7 Mathematics covering multiplication/division of negative integers, angle-sum property of triangles (180°), congruence criteria, and simplifying algebraic expressions.',
-    keyTopics: [
-      'Sign rules for multiplying and dividing negative and positive integers',
-      'Triangle angle-sum property (A + B + C = 180°) and exterior angles',
-      'Simple interest, profit/loss percentages, and rational numbers',
-      'Collecting like terms and evaluating algebraic expressions',
-    ],
-    personalNotes: '',
-    completed: false,
-  },
-  {
-    id: 'starter-class-7-science',
-    courseId: 'class-7-foundations',
-    order: 2,
-    title: 'Class 7 Science: Heat Transfer, Acids/Bases & Light',
-    subtitle: 'Conduction, convection, radiation, litmus indicators, and plane mirror images',
-    durationLabel: 'Class 7 · 00:20 Animated',
-    videoUrl: DEFAULT_ANIMATED_VIDEO_URL,
-    posterUrl: '',
-    sourceType: 'builtin',
-    topicContext:
-      'Class 7 Science covering heat transfer via conduction, convection, and radiation from the Sun, testing acids and bases with litmus paper, and reflection in plane mirrors.',
-    keyTopics: [
-      'Conduction in solids, convection in liquids/gases, and radiation in vacuum',
-      'Testing acids (blue litmus → red) and bases (red litmus → blue)',
-      'Neutralization reactions and everyday physical vs chemical changes',
-      'Plane mirror image properties: erect, virtual, and laterally inverted',
-    ],
-    personalNotes: '',
-    completed: false,
-  },
-  {
-    id: 'starter-class-7-civics',
-    courseId: 'class-7-foundations',
-    order: 3,
-    title: 'Class 7 Motion & Civics: Speed Graphs & State Governance',
-    subtitle: 'Distance-time graphs (Speed = Distance / Time) and state democracy roles',
-    durationLabel: 'Class 7 · 00:20 Animated',
-    videoUrl: DEFAULT_ANIMATED_VIDEO_URL,
-    posterUrl: '',
-    sourceType: 'builtin',
-    topicContext:
-      'Class 7 Applied Science & Civics teaching speed = distance / time calculations, uniform vs non-uniform motion graphs, and how state legislatures and media work in democracy.',
-    keyTopics: [
-      'Calculating average speed = total distance ÷ total time (km/h & m/s)',
-      'Plotting and reading distance-time motion graphs',
-      'How state legislative assemblies make laws and manage public health',
-      'Role of responsible media and equality in a democracy',
-    ],
-    personalNotes: '',
-    completed: false,
-  },
-
-  // Class 8 (3 Modules)
-  {
-    id: 'starter-class-8-core',
-    courseId: 'class-8-foundations',
-    order: 1,
-    title: 'Class 8 Maths: Linear Equations, Roots & Polygons',
-    subtitle: 'Solving ax + b = cx + d, squares/square roots, and polygon exterior angles',
-    durationLabel: 'Class 8 · 00:20 Animated',
-    videoUrl: DEFAULT_ANIMATED_VIDEO_URL,
-    posterUrl: '',
-    sourceType: 'builtin',
-    topicContext:
-      'Class 8 Mathematics covering linear equations in one variable, finding squares and square roots (such as √1764 = 42), compound interest, and exterior angle sum = 360°.',
-    keyTopics: [
-      'Solving linear equations (3x - 7 = 2x + 5) and word problems',
-      'Squares, cubes, and prime-factorization / division square roots',
-      'Sum of exterior angles of any convex polygon = 360°',
-      'Compound interest formula and algebraic factorization identities',
-    ],
-    personalNotes: '',
-    completed: false,
-  },
-  {
-    id: 'starter-class-8-science',
-    courseId: 'class-8-foundations',
-    order: 2,
-    title: 'Class 8 Science: Force, Pressure (P = F/A) & Microbes',
-    subtitle: 'Pascals pressure unit, friction, Lactobacillus, and Rhizobium nitrogen fixation',
-    durationLabel: 'Class 8 · 00:20 Animated',
-    videoUrl: DEFAULT_ANIMATED_VIDEO_URL,
-    posterUrl: '',
-    sourceType: 'builtin',
-    topicContext:
-      'Class 8 Science on Force and Pressure (SI unit Pascal = N/m²), fluid and atmospheric pressure, helpful microorganisms (Lactobacillus & Rhizobium), and vaccines.',
-    keyTopics: [
-      'Calculating Pressure = Force / Area and understanding the Pascal unit',
-      'Static, sliding, and rolling friction and methods to reduce wear',
-      'Helpful microbes: Lactobacillus in curd and Rhizobium nitrogen fixation',
-      'Sound wave amplitude (loudness) vs frequency (pitch in Hertz)',
-    ],
-    personalNotes: '',
-    completed: false,
-  },
-  {
-    id: 'starter-class-8-civics',
-    courseId: 'class-8-foundations',
-    order: 3,
-    title: 'Class 8 Applied & Civics: Crop Science & Constitution',
-    subtitle: 'Kharif/Rabi agriculture, conservation, and Indian Constitution & Judiciary',
-    durationLabel: 'Class 8 · 00:20 Animated',
-    videoUrl: DEFAULT_ANIMATED_VIDEO_URL,
-    posterUrl: '',
-    sourceType: 'builtin',
-    topicContext:
-      'Class 8 Agriculture & Civics covering Kharif and Rabi crops, modern irrigation (drip & sprinkler), biodiversity conservation, Fundamental Rights, and judicial independence.',
-    keyTopics: [
-      'Kharif vs Rabi crops, soil preparation, and water-saving drip irrigation',
-      'Fossil fuels conservation and preventing air/water pollution',
-      'Key features of the Indian Constitution and Fundamental Rights',
-      'Role of an independent judiciary and Parliament in lawmaking',
-    ],
-    personalNotes: '',
-    completed: false,
-  },
-
-  // Class 9 (3 Modules)
-  {
-    id: 'starter-class-9-core',
-    courseId: 'class-9-foundations',
-    order: 1,
-    title: 'Class 9 Maths: Polynomials, Coordinate Plane & Geometry',
-    subtitle: 'Evaluating p(x), remainder theorem, quadrants, and Heron’s formula',
-    durationLabel: 'Class 9 · 00:20 Animated',
-    videoUrl: DEFAULT_ANIMATED_VIDEO_URL,
-    posterUrl: '',
-    sourceType: 'builtin',
-    topicContext:
-      'Class 9 Mathematics covering degree and zeros of polynomials p(x), factor & remainder theorems, plotting points across Cartesian Quadrants I–IV, and triangle congruence.',
-    keyTopics: [
-      'Evaluating polynomials p(x), finding zeros, and Factor Theorem',
-      'Algebraic identities: (x + y)², (x - y)², x² - y², and (x + y)³',
-      'Cartesian coordinate quadrants: (+,+), (-,+), (-,-), (+,-)',
-      'Lines, angles, triangle congruence (SAS, ASA, SSS), and Heron’s formula',
-    ],
-    personalNotes: '',
-    completed: false,
-  },
-  {
-    id: 'starter-class-9-physics',
-    courseId: 'class-9-foundations',
-    order: 2,
-    title: 'Class 9 Physics: Motion Equations & Newton’s Laws',
-    subtitle: 'v = u + at, s = ut + ½at², inertia, and Force F = ma',
-    durationLabel: 'Class 9 · 00:20 Animated',
-    videoUrl: DEFAULT_ANIMATED_VIDEO_URL,
-    posterUrl: '',
-    sourceType: 'builtin',
-    topicContext:
-      'Class 9 Physics exploring distance vs displacement, velocity-time graphs, the three equations of uniformly accelerated motion, inertia, F = ma, and universal gravitation.',
-    keyTopics: [
-      'Deriving and applying v = u + at, s = ut + ½at², and v² = u² + 2as',
-      'Newton’s First Law (Inertia) and uniform straight-line motion (F_net = 0)',
-      'Newton’s Second Law (F = ma) and conservation of linear momentum',
-      'Kinetic energy (½mv²), potential energy (mgh), and universal gravitation',
-    ],
-    personalNotes: '',
-    completed: false,
-  },
-  {
-    id: 'starter-class-9-chembio',
-    courseId: 'class-9-foundations',
-    order: 3,
-    title: 'Class 9 Chem & Bio: Atomic Shells, Mole & Cell Organelles',
-    subtitle: 'Bohr shells (2n²), mole concept, nucleus, and mitochondria (ATP)',
-    durationLabel: 'Class 9 · 00:20 Animated',
-    videoUrl: DEFAULT_ANIMATED_VIDEO_URL,
-    posterUrl: '',
-    sourceType: 'builtin',
-    topicContext:
-      'Class 9 Chemistry & Biology covering Bohr’s electron shell capacity (K=2, L=8, M=18), atomic mass vs atomic number, eukaryotic cell organelles, and plant vs animal tissues.',
-    keyTopics: [
-      'Bohr atomic model: maximum electrons in shell n equals 2n² (L-shell = 8)',
-      'Protons, neutrons, electrons, isotopes, and Avogadro mole concept',
-      'Mitochondria (ATP powerhouse), ribosomes, lysosomes, and nucleus',
-      'Plant cell wall & chloroplasts vs animal plasma membrane',
-    ],
-    personalNotes: '',
-    completed: false,
-  },
-
-  // Class 10 (3 Modules)
-  {
-    id: 'starter-class-10-core',
-    courseId: 'class-10-boards',
-    order: 1,
-    title: 'Class 10 Maths: Quadratics, AP & Trigonometry',
-    subtitle: 'Discriminant b² - 4ac, sin²θ + cos²θ = 1, and heights & distances',
-    durationLabel: 'Class 10 · 00:20 Animated',
-    videoUrl: DEFAULT_ANIMATED_VIDEO_URL,
-    posterUrl: '',
-    sourceType: 'builtin',
-    topicContext:
-      'Class 10 Board Mathematics covering quadratic formula and discriminant analysis (D > 0, D = 0, D < 0), Arithmetic Progressions, and trigonometric identities & applications.',
-    keyTopics: [
-      'Quadratic formula x = (-b ± √(b² - 4ac)) / 2a and equal-roots condition D = 0',
-      'Arithmetic Progressions: nth term a_n = a + (n - 1)d and sum S_n',
-      'Trigonometric identities: sin²θ + cos²θ = 1, 1 + tan²θ = sec²θ',
-      'Angle of elevation and depression problems in board exams',
-    ],
-    personalNotes: '',
-    completed: false,
-  },
-  {
-    id: 'starter-class-10-physics',
-    courseId: 'class-10-boards',
-    order: 2,
-    title: 'Class 10 Physics: Ohm’s Law, Circuits & Optics',
-    subtitle: 'V = IR, series/parallel resistors, and concave/convex mirrors & lenses',
-    durationLabel: 'Class 10 · 00:20 Animated',
-    videoUrl: DEFAULT_ANIMATED_VIDEO_URL,
-    posterUrl: '',
-    sourceType: 'builtin',
-    topicContext:
-      'Class 10 Board Physics mastering Ohm’s Law (V = IR), equivalent resistance in series and parallel combinations, electric power P = VI, and mirror/lens sign conventions.',
-    keyTopics: [
-      'Ohm’s Law (I = V / R) and Joule’s law of heating (H = I²Rt)',
-      'Series (R_s = R1 + R2) vs parallel (1/R_p = 1/R1 + 1/R2) resistors',
-      'Magnetic field around current-carrying conductors and Fleming’s rules',
-      'Mirror formula (1/f = 1/v + 1/u) and lens power in Dioptres',
-    ],
-    personalNotes: '',
-    completed: false,
-  },
-  {
-    id: 'starter-class-10-chembio',
-    courseId: 'class-10-boards',
-    order: 3,
-    title: 'Class 10 Chem & Bio: Reactions, pH Scale & Life Processes',
-    subtitle: 'Redox equations, pH 0–14, carbon compounds, and heart/nephron circulation',
-    durationLabel: 'Class 10 · 00:20 Animated',
-    videoUrl: DEFAULT_ANIMATED_VIDEO_URL,
-    posterUrl: '',
-    sourceType: 'builtin',
-    topicContext:
-      'Class 10 Board Chemistry & Biology covering balancing redox equations, pH scale (neutral = 7), carbon covalent bonding, double blood circulation, and nephron filtration.',
-    keyTopics: [
-      'Balancing combination, decomposition, displacement, and redox equations',
-      'pH scale (acid < 7, neutral water = 7, base > 7) and salts',
-      'Homologous series of alkanes, alkenes, alkynes, and functional groups',
-      'Double circulation in human heart (pulmonary veins/arteries) & respiration',
-    ],
-    personalNotes: '',
-    completed: false,
-  },
-
-  // Fresher Backup (3 Modules)
+  // Fresher Backup (Original Study Guide Only — Excluded from Class 1–10 Animated Video Additions)
   {
     id: 'starter-fresher-core',
     courseId: 'fresher-starter',
     order: 1,
-    title: 'Fresher Core: Logical Reasoning & Pattern Recognition',
-    subtitle: 'Syllogisms, number progressions, and structured problem decomposition',
-    durationLabel: 'Fresher · 00:20 Animated',
-    videoUrl: DEFAULT_ANIMATED_VIDEO_URL,
+    title: 'Fresher Core: Logical Reasoning, Study Habits & Communication',
+    subtitle: 'Syllogisms, number progressions, active recall, and professional communication',
+    durationLabel: 'Fresher · Study Guide',
+    videoUrl: '',
     posterUrl: '',
     sourceType: 'builtin',
     topicContext:
-      'Fresher foundational reasoning module covering deductive syllogisms, difference-pattern sequences (2, 6, 12, 20, 30, 42), and breaking complex tasks into testable steps.',
+      'Fresher foundational study guide covering deductive syllogisms, difference-pattern sequences (2, 6, 12, 20, 30, 42), active recall, and breaking complex tasks into small verifiable steps.',
     keyTopics: [
       'Deductive logic and Venn diagram syllogisms ("All A are B")',
       'Number series and progressive difference pattern analysis',
@@ -840,62 +82,20 @@ export const CLASS_STARTER_LESSONS: CourseLesson[] = [
     personalNotes: '',
     completed: false,
   },
-  {
-    id: 'starter-fresher-study',
-    courseId: 'fresher-starter',
-    order: 2,
-    title: 'Fresher Mastery: Active Recall & Daily Exam Systems',
-    subtitle: 'Spaced repetition, AI note synthesis, and 80%+ self-testing workflows',
-    durationLabel: 'Fresher · 00:20 Animated',
-    videoUrl: DEFAULT_ANIMATED_VIDEO_URL,
-    posterUrl: '',
-    sourceType: 'builtin',
-    topicContext:
-      'Fresher study systems module teaching why active recall plus daily self-testing beats passive re-reading, how to plan daily study hours, and tracking accuracy scores.',
-    keyTopics: [
-      'Active recall vs passive re-reading for long-term memory retention',
-      'Converting lecture videos into structured personal & AI study notes',
-      'Planning daily study blocks (e.g., 12 hours ÷ 1.5 hrs/day = 8 days)',
-      'Diagnosing weak topics from 80%+ daily and module test feedback',
-    ],
-    personalNotes: '',
-    completed: false,
-  },
-  {
-    id: 'starter-fresher-comms',
-    courseId: 'fresher-starter',
-    order: 3,
-    title: 'Fresher Career: Digital Fluency & Professional Writing',
-    subtitle: 'Clear emails, concise subject lines, and foundational computing workflows',
-    durationLabel: 'Fresher · 00:20 Animated',
-    videoUrl: DEFAULT_ANIMATED_VIDEO_URL,
-    posterUrl: '',
-    sourceType: 'builtin',
-    topicContext:
-      'Fresher career-readiness module covering crisp 5–8 word email subject lines, structured status updates, file/cloud safety habits, and collaborative classroom etiquette.',
-    keyTopics: [
-      'Writing clear, respectful academic and professional emails with concise subjects',
-      'Structuring answers using Goal → Evidence → Actionable Next Step',
-      'Essential digital hygiene: cloud sync, verified accounts, and data backup',
-      'Preparing confidently for viva questions, interviews, and team projects',
-    ],
-    personalNotes: '',
-    completed: false,
-  },
 
-  // Intermediate Backup (3 Modules)
+  // Intermediate Backup (Original Study Guide Only — Excluded from Class 1–10 Animated Video Additions)
   {
     id: 'starter-intermediate-core',
     courseId: 'intermediate-backup',
     order: 1,
-    title: 'Intermediate Maths: Percentage Swings & Throughput Rates',
-    subtitle: 'Successive percentage shifts, ratios, and rate-time computations',
-    durationLabel: 'Intermediate · 00:20 Animated',
-    videoUrl: DEFAULT_ANIMATED_VIDEO_URL,
+    title: 'Intermediate Backup: Quantitative & Data Reasoning Guide',
+    subtitle: 'Successive percentage shifts, throughput rates, median vs mean, and debugging',
+    durationLabel: 'Intermediate · Study Guide',
+    videoUrl: '',
     posterUrl: '',
     sourceType: 'builtin',
     topicContext:
-      'Intermediate quantitative bridge covering successive percentage changes (+20% then -20% = -4%), throughput scaling (250 records/5s = 3,000/min), and unit normalization.',
+      'Intermediate quantitative bridge study guide covering successive percentage changes (+20% then -20% = -4%), throughput scaling (250 records/5s = 3,000/min), and unit normalization.',
     keyTopics: [
       'Calculating compound percentage increases and discounts accurately',
       'Rate & throughput scaling across seconds, minutes, and hours',
@@ -905,62 +105,20 @@ export const CLASS_STARTER_LESSONS: CourseLesson[] = [
     personalNotes: '',
     completed: false,
   },
-  {
-    id: 'starter-intermediate-data',
-    courseId: 'intermediate-backup',
-    order: 2,
-    title: 'Intermediate Data: Statistics, Queues & Core Structures',
-    subtitle: 'Mean vs median outliers, FIFO queues, stacks, and data interpretation',
-    durationLabel: 'Intermediate · 00:20 Animated',
-    videoUrl: DEFAULT_ANIMATED_VIDEO_URL,
-    posterUrl: '',
-    sourceType: 'builtin',
-    topicContext:
-      'Intermediate data reasoning exploring why Median resists extreme outliers better than Mean, FIFO Queue vs LIFO Stack structures, and reading operational tables cleanly.',
-    keyTopics: [
-      'Why Median stays stable when datasets contain extreme outliers',
-      'Queue (FIFO: First-In, First-Out) vs Stack (LIFO) processing rules',
-      'Comparing hash lookups, arrays, and sorted trees for search tasks',
-      'Avoiding misleading chart scales and correlation-vs-causation traps',
-    ],
-    personalNotes: '',
-    completed: false,
-  },
-  {
-    id: 'starter-intermediate-debug',
-    courseId: 'intermediate-backup',
-    order: 3,
-    title: 'Intermediate Systems: Debugging, Edge Cases & HTTP APIs',
-    subtitle: 'Minimal repro steps, HTTP status codes (401/403/404), and clean documentation',
-    durationLabel: 'Intermediate · 00:20 Animated',
-    videoUrl: DEFAULT_ANIMATED_VIDEO_URL,
-    posterUrl: '',
-    sourceType: 'builtin',
-    topicContext:
-      'Intermediate applied engineering covering isolating bugs with minimal reproducible inputs, understanding HTTP codes (200 OK, 401 Unauthorized, 404 Not Found), and input validation.',
-    keyTopics: [
-      'Reproducing defects with minimal test inputs to isolate the failing step',
-      'Understanding HTTP status families: 2xx Success, 4xx Client/Auth (401), 5xx Server',
-      'Validating boundary inputs: empty strings, zero, and negative values',
-      'Documenting assumptions and edge cases clearly before coding',
-    ],
-    personalNotes: '',
-    completed: false,
-  },
 
-  // Professional Backup (3 Modules)
+  // Professional Backup (Original Study Guide Only — Excluded from Class 1–10 Animated Video Additions)
   {
     id: 'starter-professional-core',
     courseId: 'professional-backup',
     order: 1,
-    title: 'Professional Systems: Tail Latency (p95/p99) & Idempotency',
-    subtitle: 'Why averages lie, exponential backoff with jitter, and safe retries',
-    durationLabel: 'Professional · 00:20 Animated',
-    videoUrl: DEFAULT_ANIMATED_VIDEO_URL,
+    title: 'Professional Backup: Systems Reliability & Architecture Guide',
+    subtitle: 'Tail latency (p95/p99), idempotent retries, exponential backoff + jitter',
+    durationLabel: 'Professional · Study Guide',
+    videoUrl: '',
     posterUrl: '',
     sourceType: 'builtin',
     topicContext:
-      'Professional reliability engineering covering p95/p99 tail latency SLOs, idempotent mutation APIs using idempotency keys, and exponential backoff with randomized jitter.',
+      'Professional reliability engineering study guide covering p95/p99 tail latency SLOs, idempotent mutation APIs using idempotency keys, and exponential backoff with randomized jitter.',
     keyTopics: [
       'Monitoring p95/p99 tail latency instead of relying on mean response times',
       'Designing idempotent mutation endpoints so retries never double-charge',
@@ -970,48 +128,9 @@ export const CLASS_STARTER_LESSONS: CourseLesson[] = [
     personalNotes: '',
     completed: false,
   },
-  {
-    id: 'starter-professional-arch',
-    courseId: 'professional-backup',
-    order: 2,
-    title: 'Professional Architecture: Caching, Replicas & Trade-offs',
-    subtitle: 'TTL cache invalidation, read replicas, and CAP consistency trade-offs',
-    durationLabel: 'Professional · 00:20 Animated',
-    videoUrl: DEFAULT_ANIMATED_VIDEO_URL,
-    posterUrl: '',
-    sourceType: 'builtin',
-    topicContext:
-      'Professional distributed architecture covering read-through/write-through cache invalidation risks, replica lag handling, and balancing consistency vs availability.',
-    keyTopics: [
-      'Managing cache invalidation, TTL expiration, and stale-read risks',
-      'Scaling read-heavy traffic with replicas while keeping writes consistent',
-      'Decoupling slow analytics pipelines from synchronous user request paths',
-      'Isolating blast radius via bulkheads and stateless service tiers',
-    ],
-    personalNotes: '',
-    completed: false,
-  },
-  {
-    id: 'starter-professional-sec',
-    courseId: 'professional-backup',
-    order: 3,
-    title: 'Professional Security & Leadership: Least Privilege & ADRs',
-    subtitle: 'Server-side authorization rules, token verification, and crisp ADRs',
-    durationLabel: 'Professional · 00:20 Animated',
-    videoUrl: DEFAULT_ANIMATED_VIDEO_URL,
-    posterUrl: '',
-    sourceType: 'builtin',
-    topicContext:
-      'Professional security and technical leadership covering server-side least-privilege access control, preventing direct API bypasses, and writing Architecture Decision Records (ADRs).',
-    keyTopics: [
-      'Enforcing least-privilege authorization server-side & in security rules',
-      'Why UI-only hiding never replaces backend token & role verification',
-      'Writing Architecture Decision Records (Context, Options, Trade-offs, Rationale)',
-      'Running blameless postmortems focused on systemic safeguards',
-    ],
-    personalNotes: '',
-    completed: false,
-  },
+
+  ...CLASS_1_TO_10_EXTRA_LESSONS,
+  ...ADULT_SCIENCE_LESSONS,
 ];
 
 const DAILY_QUESTION_BANKS: Record<Exclude<GradeLevel, 'all'>, AssessmentQuestionItem[]> = {
@@ -1564,6 +683,74 @@ const DAILY_QUESTION_BANKS: Record<Exclude<GradeLevel, 'all'>, AssessmentQuestio
       correctIndex: 0,
     },
   ],
+  'adult-science': [
+    {
+      id: 'ad-1',
+      prompt: 'प्रेशर कुकर में दाल खुले पतीले से जल्दी क्यों गल जाती है?',
+      options: [
+        'फंसी भाप से दबाव और गर्मी 100°C से ऊपर चली जाती है',
+        'कुकर के अंदर पानी ठंडा हो जाता है',
+        'कुकर का रंग चमकदार होता है',
+        'हवा दाल को तोड़ देती है',
+      ],
+      correctIndex: 0,
+    },
+    {
+      id: 'ad-2',
+      prompt: 'साबुन तेल और चिकनाई के दाग को पानी में कैसे छुड़ाता है?',
+      options: [
+        'तेल को चारों तरफ से घेरकर पानी के साथ बहा ले जाता है',
+        'दाग को छिपा देता है',
+        'कपड़े को गरम कर देता है',
+        'तेल को मीठा बना देता है',
+      ],
+      correctIndex: 0,
+    },
+    {
+      id: 'ad-3',
+      prompt: 'बिजली बोर्ड में MCB स्विच अचानक अपने आप क्यों गिर जाता है?',
+      options: [
+        'ज्यादा लोड या शॉर्ट-सर्किट होने पर घर व जान की सुरक्षा करने के लिए',
+        'बल्ब को तेज करने के लिए',
+        'बिजली बिल बढ़ाने के लिए',
+        'पंखे की हवा रोकने के लिए',
+      ],
+      correctIndex: 0,
+    },
+    {
+      id: 'ad-4',
+      prompt: 'हमें रोज़ 7–8 घंटे की अच्छी नींद क्यों ज़रूरी है?',
+      options: [
+        'सोते समय दिमाग यादें संभालता है और शरीर की मरम्मत करता है',
+        'आँखों का रंग बदलने के लिए',
+        'दाँत तेज़ करने के लिए',
+        'बिना नींद भूख खत्म हो जाती है',
+      ],
+      correctIndex: 0,
+    },
+    {
+      id: 'ad-5',
+      prompt: 'गरमी के मौसम में मटके का पानी बिना फ्रिज के ठंडा कैसे रहता है?',
+      options: [
+        'छोटे छेदों से रिसता पानी भाप बनकर उड़ते हुए अंदर की गर्मी ले जाता है',
+        'मिट्टी अंदर बर्फ बनाती है',
+        'मटका बिजली खींचता है',
+        'पानी जम जाता है',
+      ],
+      correctIndex: 0,
+    },
+    {
+      id: 'ad-6',
+      prompt: 'चाँद हर दिन अलग आकार का क्यों दिखाई देता है?',
+      options: [
+        'चाँद हमेशा पूरा गोल है, बस सूरज से चमका हुआ हिस्सा अलग कोण से दिखता है',
+        'चाँद हर हफ्ते टूटकर छोटा हो जाता है',
+        'बादल चाँद को खा जाते हैं',
+        'चाँद अपना आकार बदलता रहता है',
+      ],
+      correctIndex: 0,
+    },
+  ],
 };
 
 export function getTodayDateKey(): string {
@@ -1584,6 +771,13 @@ export function getAutoUpdatedSyllabusMeta(
 } {
   const resolvedGrade: Exclude<GradeLevel, 'all'> =
     grade === 'all' ? 'class-10' : grade;
+  if (isBackupGradeLevel(resolvedGrade)) {
+    return {
+      dateKey,
+      revisionLabel: 'Backup Track · Study Guide',
+      dailyFocusTopic: 'Self-paced foundational study guide and module assessment practice',
+    };
+  }
   const matchingLessons = CLASS_STARTER_LESSONS.filter((lesson) => {
     const course = CLASS_STARTER_COURSES.find(
       (c) => c.courseId === lesson.courseId
@@ -1599,9 +793,18 @@ export function getAutoUpdatedSyllabusMeta(
       ? allTopics[seed % allTopics.length]
       : 'Core syllabus revision and 80%+ module test practice';
 
+  if (isAdultScienceGradeLevel(resolvedGrade)) {
+    return {
+      dateKey,
+      revisionLabel: `Adult Simple Science (Hindi / Hinglish) · ${dateKey}`,
+      dailyFocusTopic:
+        'रोज़मर्रा का सरल विज्ञान: शरीर, रसोई, बिजली व प्रकृति — कार्टून एनीमेशन और आसान उदाहरणों के साथ',
+    };
+  }
+
   return {
     dateKey,
-    revisionLabel: `Auto-Updated Syllabus · ${dateKey}`,
+    revisionLabel: `Class 1–10 Animated Syllabus · ${dateKey}`,
     dailyFocusTopic,
   };
 }

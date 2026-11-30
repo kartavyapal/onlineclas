@@ -68,6 +68,7 @@ import {
   updateCoursePurchaseStatus,
   updateLiveClassDetails,
   updateUserGradeLevel,
+  updateUserPreferredLanguage,
   updateUserProfileDetails,
   uploadTeacherVideoFile,
 } from './services/courseSync';
@@ -91,15 +92,18 @@ import {
   formatPriceLabel,
   GRADE_LEVEL_OPTIONS,
   GradeLevel,
+  isAdultScienceGradeLevel,
   isBackupGradeLevel,
   isSchoolClassGradeLevel,
   LearningGoal,
+  LectureLanguageMode,
   LiveClassRecord,
   LiveClassStatus,
   LiveClassStreamType,
   PublishedCourseModuleRecord,
   sanitizeGradeLevel,
   sanitizeLearningGoal,
+  sanitizeLectureLanguage,
   SOLE_TEACHER_EMAIL,
   SOLE_TEACHER_NAME,
   STUDENT_CLASS_OPTIONS,
@@ -111,10 +115,7 @@ import {
   UserProfileData,
   VideoCutSegment,
 } from './types/course';
-import {
-  DEFAULT_ANIMATED_VIDEO_URL,
-  INITIAL_LESSONS,
-} from './data/initialCourse';
+import { INITIAL_LESSONS } from './data/initialCourse';
 import {
   CLASS_STARTER_COURSES,
   CLASS_STARTER_LESSONS,
@@ -154,6 +155,16 @@ const GUEST_ASSESSMENTS_KEY = 'luminacourse_assessments_v1';
 const GUEST_FREE_COURSE_KEY = 'luminacourse_free_course_reward_v1';
 const SIGNUP_GRADE_SESSION_KEY = 'gyanapulse_signup_grade_v1';
 const SIGNUP_GOAL_SESSION_KEY = 'gyanapulse_signup_goal_v1';
+const LECTURE_LANG_STORAGE_KEY = 'gyana_pulse_lecture_lang_v1';
+
+function loadLectureLanguage(): LectureLanguageMode {
+  try {
+    const raw = localStorage.getItem(LECTURE_LANG_STORAGE_KEY);
+    return sanitizeLectureLanguage(raw);
+  } catch {
+    return 'hi';
+  }
+}
 
 const DEFAULT_COURSE: CourseRecord = {
   courseId: DEFAULT_COURSE_ID,
@@ -189,6 +200,7 @@ function createDefaultGuestProfile(): UserProfileData {
     previousProfession: 'Fresher / None',
     gradeLevel: 'class-10',
     learningGoal: 'studying_in_class',
+    preferredLanguage: loadLectureLanguage(),
   };
 }
 
@@ -333,6 +345,9 @@ export default function App() {
   >([]);
   const [catalogGradeFilter, setCatalogGradeFilter] =
     useState<GradeLevel>('all');
+  const [languageMode, setLanguageMode] = useState<LectureLanguageMode>(() =>
+    loadLectureLanguage()
+  );
   const [activeCourseId, setActiveCourseId] = useState<string>(
     initialRoute.courseId || DEFAULT_COURSE_ID
   );
@@ -519,12 +534,17 @@ export default function App() {
     ? catalogGradeFilter
     : studentGoal === 'backup'
     ? studentBackupGrade
+    : studentGoal === 'adult_science'
+    ? 'adult-science'
     : studentClassGrade;
 
   const scopedCourses = useMemo<CourseRecord[]>(() => {
     if (isTeacher) return courses;
     if (studentGoal === 'backup') {
       return courses.filter((c) => isBackupGradeLevel(c.gradeLevel));
+    }
+    if (studentGoal === 'adult_science') {
+      return courses.filter((c) => isAdultScienceGradeLevel(c.gradeLevel));
     }
     return courses.filter((c) => c.gradeLevel === studentClassGrade);
   }, [courses, isTeacher, studentGoal, studentClassGrade]);
@@ -545,6 +565,9 @@ export default function App() {
     if (isTeacher) return liveClasses;
     if (studentGoal === 'backup') {
       return liveClasses.filter((lc) => isBackupGradeLevel(lc.gradeLevel));
+    }
+    if (studentGoal === 'adult_science') {
+      return liveClasses.filter((lc) => isAdultScienceGradeLevel(lc.gradeLevel));
     }
     return liveClasses.filter((lc) => lc.gradeLevel === studentClassGrade);
   }, [liveClasses, isTeacher, studentGoal, studentClassGrade]);
@@ -606,9 +629,7 @@ export default function App() {
         subtitle: pub.subtitle,
         durationLabel: pub.durationLabel,
         videoUrl:
-          pub.sourceType === 'uploaded_file'
-            ? pub.mediaUrl || DEFAULT_ANIMATED_VIDEO_URL
-            : '',
+          pub.sourceType === 'uploaded_file' && pub.mediaUrl ? pub.mediaUrl : '',
         posterUrl: '',
         sourceType: pub.sourceType,
         mediaKey: pub.mediaKey,
@@ -835,6 +856,15 @@ export default function App() {
             preferredGoal
           );
           setUserProfile(synced);
+          if (synced.preferredLanguage) {
+            const lang = sanitizeLectureLanguage(synced.preferredLanguage);
+            setLanguageMode(lang);
+            try {
+              localStorage.setItem(LECTURE_LANG_STORAGE_KEY, lang);
+            } catch {
+              // Ignore storage quota issues
+            }
+          }
           setSyncedProfileUid(user.uid);
 
           if (synced.role === 'student') {
@@ -900,7 +930,18 @@ export default function App() {
     const unsubProfile = subscribeToUserProfile(
       currentUser.uid,
       (profile) => {
-        if (profile) setUserProfile(profile);
+        if (profile) {
+          setUserProfile(profile);
+          if (profile.preferredLanguage) {
+            const lang = sanitizeLectureLanguage(profile.preferredLanguage);
+            setLanguageMode(lang);
+            try {
+              localStorage.setItem(LECTURE_LANG_STORAGE_KEY, lang);
+            } catch {
+              // Ignore storage quota issues
+            }
+          }
+        }
       },
       (err) => setSyncError(err.message)
     );
@@ -1097,8 +1138,9 @@ export default function App() {
 
   useEffect(() => {
     if (!authReady || !currentUser || syncedProfileUid !== currentUser.uid) return;
-    const completed = allVisibleLessons.filter((l) => l.completed).length;
-    const total = Math.max(1, allVisibleLessons.length);
+    const targetLessons = isTeacher ? allVisibleLessons : scopedLessons;
+    const completed = targetLessons.filter((l) => l.completed).length;
+    const total = Math.max(1, targetLessons.length);
     const prev = lastSyncedCountsRef.current;
     if (
       prev &&
@@ -1125,7 +1167,9 @@ export default function App() {
     authReady,
     currentUser,
     syncedProfileUid,
+    isTeacher,
     allVisibleLessons,
+    scopedLessons,
     teacherRoleConfig.teacherEmails,
   ]);
 
@@ -1268,20 +1312,51 @@ export default function App() {
 
   const liveNowCount = liveClasses.filter((c) => c.status === 'live').length;
 
+  const handleChangeLanguageMode = (nextLang: LectureLanguageMode) => {
+    const sanitized = sanitizeLectureLanguage(nextLang);
+    setLanguageMode(sanitized);
+    try {
+      localStorage.setItem(LECTURE_LANG_STORAGE_KEY, sanitized);
+    } catch {
+      // Ignore storage quota issues
+    }
+    setUserProfile((prev) => ({
+      ...prev,
+      preferredLanguage: sanitized,
+    }));
+    if (currentUser) {
+      updateUserPreferredLanguage(currentUser.uid, sanitized).catch(() => {});
+    }
+  };
+
   const handleSaveProfile = async (updates: {
     displayName: string;
     currentProfession: string;
     previousProfession: string;
     gradeLevel: GradeLevel;
     learningGoal?: LearningGoal;
+    preferredLanguage?: LectureLanguageMode;
   }) => {
+    const nextLang = updates.preferredLanguage
+      ? sanitizeLectureLanguage(updates.preferredLanguage)
+      : undefined;
+    if (nextLang) {
+      setLanguageMode(nextLang);
+      try {
+        localStorage.setItem(LECTURE_LANG_STORAGE_KEY, nextLang);
+      } catch {
+        // Ignore storage quota issues
+      }
+    }
+
     if (currentUser) {
-      const completed = allVisibleLessons.filter((l) => l.completed).length;
+      const targetLessons = isTeacher ? allVisibleLessons : scopedLessons;
+      const completed = targetLessons.filter((l) => l.completed).length;
       await updateUserProfileDetails(
         currentUser,
         updates,
         completed,
-        Math.max(1, allVisibleLessons.length),
+        Math.max(1, targetLessons.length),
         teacherRoleConfig.teacherEmails
       );
       setUserProfile((prev) => ({
@@ -1291,6 +1366,7 @@ export default function App() {
         previousProfession: updates.previousProfession,
         gradeLevel: updates.gradeLevel,
         ...(updates.learningGoal ? { learningGoal: updates.learningGoal } : {}),
+        ...(nextLang ? { preferredLanguage: nextLang } : {}),
       }));
       setCatalogGradeFilter(updates.gradeLevel);
     } else {
@@ -1301,6 +1377,7 @@ export default function App() {
         previousProfession: updates.previousProfession,
         gradeLevel: updates.gradeLevel,
         ...(updates.learningGoal ? { learningGoal: updates.learningGoal } : {}),
+        ...(nextLang ? { preferredLanguage: nextLang } : {}),
         role: 'student',
       };
       setUserProfile(nextProfile);
@@ -1322,6 +1399,34 @@ export default function App() {
     if (currentUser && !isTeacher) {
       updateUserGradeLevel(currentUser.uid, nextGrade).catch(() => {});
     }
+  };
+
+  const handleSwitchStudentGoal = (nextGoal: LearningGoal) => {
+    if (isTeacher || studentGoal === 'backup' || nextGoal === 'backup') {
+      return;
+    }
+    const targetGrade: GradeLevel =
+      nextGoal === 'adult_science' ? 'adult-science' : studentClassGrade;
+    setUserProfile((prev) => ({
+      ...prev,
+      learningGoal: nextGoal,
+      gradeLevel: targetGrade,
+    }));
+    setCatalogGradeFilter(targetGrade);
+    const firstMatch = courses.find((c) => c.gradeLevel === targetGrade);
+    if (firstMatch) {
+      setActiveCourseId(firstMatch.courseId);
+    }
+    if (currentUser) {
+      updateUserGradeLevel(currentUser.uid, targetGrade, nextGoal).catch(
+        () => {}
+      );
+    }
+    showNotice(
+      nextGoal === 'adult_science'
+        ? 'Switched to Adult Simple Science (सरल विज्ञान · Hindi / Hinglish).'
+        : `Switched back to ${formatGradeLevelLabel(targetGrade)}.`
+    );
   };
 
   const handleAddEmail = async (
@@ -2363,6 +2468,14 @@ export default function App() {
             onUpdateCoursePrice={handleUpdateCoursePrice}
             onDeleteCourse={handleDeleteCourse}
             onRemoveLesson={handleRemoveLesson}
+            studentGoal={studentGoal}
+            languageMode={languageMode}
+            onChangeLanguageMode={handleChangeLanguageMode}
+            onSwitchStudentGoal={
+              !isTeacher && studentGoal !== 'backup'
+                ? handleSwitchStudentGoal
+                : undefined
+            }
           />
         )}
 
@@ -2447,6 +2560,8 @@ export default function App() {
             onOpenCreateCourse={() => {
               if (isTeacher) setIsCreateCourseOpen(true);
             }}
+            languageMode={languageMode}
+            onChangeLanguageMode={handleChangeLanguageMode}
           />
         )}
 
@@ -2524,6 +2639,8 @@ export default function App() {
             onSignIn={() => handleSignIn()}
             onSignOut={handleSignOut}
             onSaveProfile={handleSaveProfile}
+            languageMode={languageMode}
+            onChangeLanguageMode={handleChangeLanguageMode}
             onAddEmail={handleAddEmail}
             onSetActiveEmail={handleSetActiveEmail}
             onDeleteEmail={handleDeleteEmail}

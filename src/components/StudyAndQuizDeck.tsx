@@ -7,6 +7,7 @@ import {
   ClipboardCheck,
   Clock,
   Copy,
+  Download,
   FileText,
   Loader2,
   Lock,
@@ -18,6 +19,7 @@ import {
   ClassAssessmentRecord,
   CourseLesson,
   CourseRecord,
+  LectureLanguageMode,
   TestSubmissionRecord,
 } from '../types/course';
 import { generateAiNotesForLesson } from '../services/aiNotes';
@@ -25,11 +27,18 @@ import {
   buildModuleTestForLesson,
   getBestModulePassPct,
 } from '../utils/moduleTestBuilder';
+import {
+  buildClass1To10LecturePackage,
+  isClass1To10AnimatedLesson,
+} from '../utils/class1To10LectureContent';
 
 interface StudyAndQuizDeckProps {
   lesson: CourseLesson;
   course?: CourseRecord;
   isTeacher?: boolean;
+  languageMode?: LectureLanguageMode;
+  onChangeLanguageMode?: (lang: LectureLanguageMode) => void;
+  onOpenQuickQuiz?: () => void;
   teacherAssessments?: ClassAssessmentRecord[];
   studentSubmissions?: TestSubmissionRecord[];
   onSavePersonalNotes: (notesText: string) => void;
@@ -51,6 +60,9 @@ export const StudyAndQuizDeck: React.FC<StudyAndQuizDeckProps> = ({
   lesson,
   course,
   isTeacher = false,
+  languageMode = 'hi',
+  onChangeLanguageMode,
+  onOpenQuickQuiz,
   teacherAssessments = [],
   studentSubmissions = [],
   onSavePersonalNotes,
@@ -85,8 +97,9 @@ export const StudyAndQuizDeck: React.FC<StudyAndQuizDeckProps> = ({
   }, [lesson.id, lesson.personalNotes]);
 
   const builtModuleTest = useMemo(
-    () => buildModuleTestForLesson(lesson, course, teacherAssessments),
-    [lesson, course, teacherAssessments]
+    () =>
+      buildModuleTestForLesson(lesson, course, teacherAssessments, languageMode),
+    [lesson, course, teacherAssessments, languageMode]
   );
 
   const moduleSubs = useMemo(
@@ -158,14 +171,30 @@ export const StudyAndQuizDeck: React.FC<StudyAndQuizDeckProps> = ({
     }
   }, [lesson, runAiNotesGeneration]);
 
+  const isClass1To10 = useMemo(
+    () => isClass1To10AnimatedLesson(lesson, course),
+    [lesson, course]
+  );
+
+  const lecturePackage = useMemo(
+    () =>
+      isClass1To10
+        ? buildClass1To10LecturePackage(lesson, course, languageMode)
+        : null,
+    [isClass1To10, lesson, course, languageMode]
+  );
+
   const isDirty = draftNotes !== lesson.personalNotes;
   const allTestAnswered = builtModuleTest.questions.every(
     (q) => typeof testAnswers[q.id] === 'number'
   );
 
   const handleCopyNotes = async () => {
-    const content = draftNotes.trim() || lesson.topicContext;
-    const text = `# ${lesson.title}\n\n${content}`;
+    const content =
+      draftNotes.trim() ||
+      lecturePackage?.structuredNotesMarkdown ||
+      lesson.topicContext;
+    const text = content.startsWith('#') ? content : `# ${lesson.title}\n\n${content}`;
     try {
       await navigator.clipboard.writeText(text);
       setCopied(true);
@@ -173,6 +202,29 @@ export const StudyAndQuizDeck: React.FC<StudyAndQuizDeckProps> = ({
     } catch {
       // Ignore clipboard permission errors
     }
+  };
+
+  const handleDownloadNotes = () => {
+    const content =
+      draftNotes.trim() ||
+      lecturePackage?.structuredNotesMarkdown ||
+      `# ${lesson.title}\n\n${lesson.topicContext}`;
+    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${lesson.id}-study-notes.txt`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleLoadCompleteNotesToEditor = () => {
+    if (!lecturePackage) return;
+    const text = lecturePackage.structuredNotesMarkdown.slice(0, 10000);
+    setDraftNotes(text);
+    onSavePersonalNotes(text);
   };
 
   const handleGenerateAiNotes = async () => {
@@ -255,15 +307,53 @@ export const StudyAndQuizDeck: React.FC<StudyAndQuizDeckProps> = ({
       <div className="p-5 sm:p-6 space-y-6">
         {/* Curated Lecture Outline */}
         <div className="space-y-2">
-          <h3 className="font-display text-base font-semibold text-slate-900">
-            Lecture Overview
-          </h3>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-display text-base font-semibold text-slate-900">
+              {lecturePackage?.isAdultScience
+                ? languageMode === 'hi'
+                  ? 'आज का आसान सवाल'
+                  : 'Aaj ka Daily Life Sawaal'
+                : 'Lecture Overview'}
+            </h3>
+            {lecturePackage?.isAdultScience && onChangeLanguageMode && (
+              <div
+                role="group"
+                aria-label="Language switch for notes"
+                className="inline-flex items-center rounded-lg border border-slate-300 bg-slate-100 p-0.5"
+              >
+                <button
+                  type="button"
+                  onClick={() => onChangeLanguageMode('hi')}
+                  className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                    languageMode === 'hi'
+                      ? 'bg-sky-700 text-white'
+                      : 'text-slate-700 hover:text-slate-900'
+                  }`}
+                >
+                  हिंदी
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChangeLanguageMode('hinglish')}
+                  className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                    languageMode === 'hinglish'
+                      ? 'bg-sky-700 text-white'
+                      : 'text-slate-700 hover:text-slate-900'
+                  }`}
+                >
+                  Hinglish
+                </button>
+              </div>
+            )}
+          </div>
           <p className="text-sm text-slate-700 leading-relaxed">
-            {lesson.topicContext}
+            {lecturePackage?.isAdultScience && lecturePackage.dailyQuestion
+              ? lecturePackage.dailyQuestion
+              : lesson.topicContext}
           </p>
         </div>
 
-        {lesson.keyTopics.length > 0 && (
+        {!lecturePackage?.isAdultScience && lesson.keyTopics.length > 0 && (
           <div className="pt-4 border-t border-slate-200 space-y-2.5">
             <h3 className="font-display text-base font-semibold text-slate-900">
               Key Topics Covered
@@ -273,6 +363,190 @@ export const StudyAndQuizDeck: React.FC<StudyAndQuizDeckProps> = ({
                 <li key={idx}>{topic}</li>
               ))}
             </ul>
+          </div>
+        )}
+
+        {/* Complete Structured Study Notes (Class 1–10 & Adult Simple Science) */}
+        {lecturePackage && (
+          <div className="pt-4 border-t border-slate-200 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="space-y-0.5">
+                <h3 className="font-display text-base font-semibold text-slate-900">
+                  {lecturePackage.isAdultScience
+                    ? languageMode === 'hi'
+                      ? 'सरल अध्ययन नोट्स (हिंदी)'
+                      : 'Simple Study Notes (Hinglish)'
+                    : `Complete Module Study Notes (${lecturePackage.classLabel})`}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  {lecturePackage.isAdultScience
+                    ? languageMode === 'hi'
+                      ? 'घर का उदाहरण, आसान कहानी, अफवाह बनाम सच और दैनिक टिप'
+                      : 'Ghar ka example, cartoon story, myth vs truth aur smart tip'
+                    : 'Full formulas, solved classroom examples & revision checklist'}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {onOpenQuickQuiz && (
+                  <button
+                    type="button"
+                    onClick={onOpenQuickQuiz}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-sky-700 hover:bg-sky-800 rounded-lg cursor-pointer whitespace-nowrap"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>
+                      {lecturePackage.isAdultScience && languageMode === 'hi'
+                        ? 'क्विक क्विज़'
+                        : 'Quick Quiz'}
+                    </span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleLoadCompleteNotesToEditor}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-sky-800 bg-sky-50 hover:bg-sky-100 border border-sky-200 rounded-lg cursor-pointer whitespace-nowrap"
+                >
+                  <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Save to My Notes</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadNotes}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg cursor-pointer whitespace-nowrap"
+                >
+                  <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Download (.txt)</span>
+                </button>
+              </div>
+            </div>
+
+            {lecturePackage.isAdultScience ? (
+              <div className="space-y-3 bg-slate-50/70 border border-slate-200 rounded-xl p-4 text-xs sm:text-sm text-slate-800 max-h-[460px] overflow-y-auto">
+                {lecturePackage.analogyText && (
+                  <div className="bg-sky-50/80 border border-sky-200 rounded-lg p-3 space-y-1">
+                    <p className="font-semibold text-sky-900 text-xs sm:text-sm">
+                      {languageMode === 'hi'
+                        ? '1. घर जैसा आसान उदाहरण'
+                        : '1. Ghar Jaisa Aasan Example'}
+                    </p>
+                    <p className="text-slate-800 leading-relaxed">
+                      {lecturePackage.analogyText}
+                    </p>
+                  </div>
+                )}
+
+                <div className="space-y-1.5">
+                  <p className="font-semibold text-slate-900">
+                    {languageMode === 'hi'
+                      ? '2. 3 सबसे ज़रूरी बातें'
+                      : '2. 3 Sabse Zaroori Baatein'}
+                  </p>
+                  <ul className="space-y-1.5 list-disc pl-5 text-slate-700 leading-relaxed">
+                    {lecturePackage.formulasAndRules.map((rule, idx) => (
+                      <li key={idx}>{rule}</li>
+                    ))}
+                  </ul>
+                </div>
+
+                {lecturePackage.workedExamples[0] && (
+                  <div className="pt-3 border-t border-slate-200 space-y-1.5">
+                    <p className="font-semibold text-slate-900">
+                      {languageMode === 'hi'
+                        ? '3. कदम-दर-कदम कहानी'
+                        : '3. Step-by-Step Story'}
+                    </p>
+                    <div className="bg-white border border-slate-200 rounded-lg p-3 space-y-1.5 text-xs sm:text-sm text-slate-700">
+                      {lecturePackage.workedExamples[0].steps.map((s, idx) => (
+                        <p key={idx}>{s}</p>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {lecturePackage.mythVsTruth && (
+                  <div className="pt-3 border-t border-slate-200 space-y-1.5">
+                    <p className="font-semibold text-slate-900">
+                      {languageMode === 'hi'
+                        ? '4. अफवाह बनाम सच'
+                        : '4. Myth vs Truth (Afwah aur Sach)'}
+                    </p>
+                    <div className="bg-white border border-slate-200 rounded-lg p-3 space-y-1.5 text-xs sm:text-sm">
+                      <p className="text-amber-900">{lecturePackage.mythVsTruth.myth}</p>
+                      <p className="text-emerald-900 font-medium">
+                        {lecturePackage.mythVsTruth.truth}
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                {lecturePackage.everydayTip && (
+                  <div className="bg-emerald-50/80 border border-emerald-200 rounded-lg p-3 space-y-1">
+                    <p className="font-semibold text-emerald-900 text-xs sm:text-sm">
+                      {languageMode === 'hi'
+                        ? '5. आज से अपनाने वाली आसान टिप'
+                        : '5. Aaj se Apnane Wali Smart Tip'}
+                    </p>
+                    <p className="text-emerald-950 leading-relaxed">
+                      {lecturePackage.everydayTip}
+                    </p>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-3 bg-slate-50/70 border border-slate-200 rounded-xl p-4 text-xs sm:text-sm text-slate-800 max-h-96 overflow-y-auto">
+                <div className="space-y-1.5">
+                  <p className="font-semibold text-slate-900">
+                    {lecturePackage.isHindiModule
+                      ? '1. मुख्य सूत्र व व्याकरण नियम'
+                      : '1. Essential Formulas & Core Rules'}
+                  </p>
+                  <ul className="space-y-1.5 list-disc pl-5 text-slate-700 leading-relaxed">
+                    {lecturePackage.formulasAndRules.map((rule, idx) => (
+                      <li key={idx}>{rule}</li>
+                    ))}
+                  </ul>
+                </div>
+
+                <div className="pt-3 border-t border-slate-200 space-y-2.5">
+                  <p className="font-semibold text-slate-900">
+                    {lecturePackage.isHindiModule
+                      ? '2. हल किए गए कक्षा उदाहरण (Step-by-Step)'
+                      : '2. Step-by-Step Solved Classroom Examples'}
+                  </p>
+                  {lecturePackage.workedExamples.map((ex, idx) => (
+                    <div
+                      key={idx}
+                      className="bg-white border border-slate-200 rounded-lg p-3 space-y-1.5"
+                    >
+                      <p className="font-semibold text-sky-900 text-xs sm:text-sm">
+                        {ex.title}
+                      </p>
+                      <ol className="list-decimal pl-4 space-y-1 text-xs text-slate-700">
+                        {ex.steps.map((step, sIdx) => (
+                          <li key={sIdx}>{step}</li>
+                        ))}
+                      </ol>
+                      <p className="text-xs font-semibold text-emerald-800 pt-1">
+                        {ex.answer}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="pt-3 border-t border-slate-200 space-y-1.5">
+                  <p className="font-semibold text-slate-900">
+                    {lecturePackage.isHindiModule
+                      ? '3. सामान्य गलतियाँ जिनसे बचना है'
+                      : '3. Common Mistakes to Avoid'}
+                  </p>
+                  <ul className="space-y-1.5 list-disc pl-5 text-slate-700 leading-relaxed">
+                    {lecturePackage.commonMistakes.map((item, idx) => (
+                      <li key={idx}>{item}</li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            )}
           </div>
         )}
 

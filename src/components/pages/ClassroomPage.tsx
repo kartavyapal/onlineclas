@@ -14,12 +14,14 @@ import {
   CourseLesson,
   CourseRecord,
   formatPriceLabel,
+  LectureLanguageMode,
   SOLE_TEACHER_NAME,
   TeacherPaymentConfig,
   TestSubmissionRecord,
 } from '../../types/course';
 import { VideoStage } from '../VideoStage';
 import { StudyAndQuizDeck } from '../StudyAndQuizDeck';
+import { QuickQuizModal } from '../QuickQuizModal';
 import { FREE_COURSE_ACHIEVEMENT_TARGET } from '../../data/achievementBadges';
 import { formatUnlockNumberDisplay } from '../../utils/badgeUnlockCode';
 
@@ -65,6 +67,8 @@ interface ClassroomPageProps {
   onOpenCompletion: () => void;
   onOpenUploadVideo: () => void;
   onOpenCreateCourse: () => void;
+  languageMode?: LectureLanguageMode;
+  onChangeLanguageMode?: (lang: LectureLanguageMode) => void;
 }
 
 export const ClassroomPage: React.FC<ClassroomPageProps> = ({
@@ -99,7 +103,10 @@ export const ClassroomPage: React.FC<ClassroomPageProps> = ({
   onOpenCompletion,
   onOpenUploadVideo,
   onOpenCreateCourse,
+  languageMode = 'hi',
+  onChangeLanguageMode,
 }) => {
+  const [isQuickQuizOpen, setIsQuickQuizOpen] = React.useState(false);
   const completedCount = lessons.filter((l) => l.completed).length;
   const overallProgressPercent =
     lessons.length > 0
@@ -305,6 +312,7 @@ export const ClassroomPage: React.FC<ClassroomPageProps> = ({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <div className={activeLesson ? 'lg:col-span-7' : 'lg:col-span-12'}>
             <VideoStage
+              activeCourse={activeCourse}
               lessons={lessons}
               activeLesson={activeLesson}
               activeLessonId={activeLessonId}
@@ -317,6 +325,9 @@ export const ClassroomPage: React.FC<ClassroomPageProps> = ({
               isTeacher={isTeacher}
               onRemoveLesson={onRemoveLesson}
               onEditLessonTrim={onEditLessonTrim}
+              languageMode={languageMode}
+              onChangeLanguageMode={onChangeLanguageMode}
+              onOpenQuickQuiz={() => setIsQuickQuizOpen(true)}
             />
           </div>
 
@@ -326,6 +337,9 @@ export const ClassroomPage: React.FC<ClassroomPageProps> = ({
                 lesson={activeLesson}
                 course={activeCourse}
                 isTeacher={isTeacher}
+                languageMode={languageMode}
+                onChangeLanguageMode={onChangeLanguageMode}
+                onOpenQuickQuiz={() => setIsQuickQuizOpen(true)}
                 teacherAssessments={teacherAssessments}
                 studentSubmissions={studentSubmissions}
                 onSavePersonalNotes={onSavePersonalNotes}
@@ -335,6 +349,23 @@ export const ClassroomPage: React.FC<ClassroomPageProps> = ({
             </div>
           )}
         </div>
+      )}
+
+      {activeLesson && (
+        <QuickQuizModal
+          isOpen={isQuickQuizOpen}
+          onClose={() => setIsQuickQuizOpen(false)}
+          lesson={activeLesson}
+          course={activeCourse}
+          languageMode={languageMode}
+          onChangeLanguageMode={onChangeLanguageMode}
+          onProceedToModuleTest={() => {
+            const el = document.getElementById('module-test-panel');
+            if (el) {
+              el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }
+          }}
+        />
       )}
     </div>
   );

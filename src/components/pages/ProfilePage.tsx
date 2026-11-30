@@ -6,6 +6,8 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  Download,
+  FileText,
   Gift,
   History,
   KeyRound,
@@ -19,6 +21,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import {
+  ADULT_SCIENCE_OPTIONS,
   BACKUP_LEVEL_OPTIONS,
   CERTIFICATE_MIN_PASS_PCT,
   ClaimedFreeCourseReward,
@@ -33,6 +36,7 @@ import {
   GRADE_LEVEL_OPTIONS,
   GradeLevel,
   LearningGoal,
+  LectureLanguageMode,
   SOLE_TEACHER_NAME,
   TestSubmissionRecord,
   UserProfileData,
@@ -71,7 +75,10 @@ interface ProfilePageProps {
     previousProfession: string;
     gradeLevel: GradeLevel;
     learningGoal?: LearningGoal;
+    preferredLanguage?: LectureLanguageMode;
   }) => Promise<void>;
+  languageMode?: LectureLanguageMode;
+  onChangeLanguageMode?: (lang: LectureLanguageMode) => void;
   onAddEmail: (
     email: string,
     label: string,
@@ -119,6 +126,8 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
   onSignIn,
   onSignOut,
   onSaveProfile,
+  languageMode = 'hi',
+  onChangeLanguageMode,
   onAddEmail,
   onSetActiveEmail,
   onDeleteEmail,
@@ -177,6 +186,117 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
     () => studentSubmissions.filter((s) => !s.sharedWithStudent).length,
     [studentSubmissions]
   );
+
+  const studentReportSummary = useMemo(() => {
+    const isSameLocalDay = (iso?: string) => {
+      if (!iso) return false;
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return false;
+      const now = new Date();
+      return (
+        d.getFullYear() === now.getFullYear() &&
+        d.getMonth() === now.getMonth() &&
+        d.getDate() === now.getDate()
+      );
+    };
+
+    const totalModules = allLessons.length;
+    const completedModules = allLessons.filter((l) => l.completed).length;
+    const overallPct =
+      totalModules > 0 ? Math.round((completedModules / totalModules) * 100) : 0;
+    const notesSavedCount = allLessons.filter(
+      (l) => l.personalNotes && l.personalNotes.trim().length > 0
+    ).length;
+    const moduleTestsPassed = allLessons.filter(
+      (l) =>
+        Boolean(l.moduleTestPassed) &&
+        (l.moduleTestPct || 0) >= CERTIFICATE_MIN_PASS_PCT
+    ).length;
+    const todaySubmissions = studentSubmissions.filter((s) =>
+      isSameLocalDay(s.submittedAt)
+    );
+    const todayCompletedModules = allLessons.filter(
+      (l) =>
+        isSameLocalDay(l.completedAt) || isSameLocalDay(l.moduleTestSubmittedAt)
+    ).length;
+
+    const courseBreakdowns = courses.map((course) => {
+      const stats = getCourseStats(course.courseId);
+      const pct =
+        stats.total > 0 ? Math.round((stats.completed / stats.total) * 100) : 0;
+      return {
+        courseId: course.courseId,
+        title: course.title,
+        track: course.track,
+        completed: stats.completed,
+        total: stats.total,
+        pct,
+      };
+    });
+
+    return {
+      totalModules,
+      completedModules,
+      overallPct,
+      notesSavedCount,
+      moduleTestsPassed,
+      todaySubmissions,
+      todayCompletedModules,
+      courseBreakdowns,
+    };
+  }, [allLessons, courses, getCourseStats, studentSubmissions]);
+
+  const handleDownloadStudentReport = () => {
+    const lines = [
+      'GYANA PULSE — COMPLETE STUDENT PROFILE & PROGRESS REPORT',
+      `Generated: ${new Date().toLocaleString()}`,
+      `Student Name: ${profile.displayName}`,
+      `Primary Email: ${profile.email || 'Guest Session'}`,
+      `Class / Level: ${formatGradeLevelLabel(profile.gradeLevel)}`,
+      `Learning Path: ${formatLearningGoalLabel(profile.learningGoal)}`,
+      `Current Profession: ${profile.currentProfession}`,
+      `Previous Profession: ${profile.previousProfession}`,
+      '',
+      '--- TODAY & OVERALL ACTIVITY ---',
+      `Modules Completed: ${studentReportSummary.completedModules}/${studentReportSummary.totalModules} (${studentReportSummary.overallPct}%)`,
+      `Module Tests Passed (80%+): ${studentReportSummary.moduleTestsPassed}`,
+      `Saved Study Notes: ${studentReportSummary.notesSavedCount} chapters`,
+      `Tests Submitted Today: ${studentReportSummary.todaySubmissions.length}`,
+      `Total Test Submissions: ${studentSubmissions.length} (${sharedMarks.length} shared by teacher, ${pendingMarksCount} pending share)`,
+      `Achievement Badges Unlocked: ${badgeSummary.unlockedCount}/${badgeSummary.totalCount}`,
+      '',
+      '--- SUBJECT-BY-SUBJECT PROGRESS ---',
+      ...studentReportSummary.courseBreakdowns.map(
+        (c) => `- ${c.track} (${c.title}): ${c.completed}/${c.total} modules (${c.pct}%)`
+      ),
+      '',
+      '--- TEST SUBMISSIONS ---',
+      ...(studentSubmissions.length > 0
+        ? studentSubmissions.map(
+            (s) =>
+              `- ${s.testTitle}: ${
+                s.sharedWithStudent
+                  ? `${s.score}/${s.total} (${s.scorePct}%)`
+                  : 'Submitted to Teacher (pending share)'
+              } · ${new Date(s.submittedAt).toLocaleString()}`
+          )
+        : ['- No test submissions yet.']),
+    ];
+
+    const blob = new Blob([lines.join('\n')], {
+      type: 'text/plain;charset=utf-8',
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${(profile.displayName || 'student')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')}-profile-report.txt`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  };
 
   useEffect(() => {
     setDisplayName(profile.displayName);
@@ -336,6 +456,110 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
           </p>
         </div>
       </div>
+
+      {/* Complete Student Profile & Today's Activity Summary (Students Only) */}
+      {profile.role !== 'teacher' && (
+        <section
+          aria-label="Complete Student Profile and Today Summary"
+          className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6 space-y-5"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200">
+            <div className="space-y-1">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-sky-800">
+                <FileText className="w-4 h-4" aria-hidden="true" />
+                <span>Complete Student Dossier &amp; Today&apos;s Summary</span>
+              </div>
+              <h2 className="font-display text-lg font-semibold text-slate-900">
+                {profile.displayName} — {formatGradeLevelLabel(profile.gradeLevel)} Academic Profile
+              </h2>
+              <p className="text-xs text-slate-600">
+                Full view of your enrolled subjects, study notes, today&apos;s test activity, and teacher-shared scores.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleDownloadStudentReport}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg transition-colors cursor-pointer shrink-0 min-h-[38px]"
+            >
+              <Download className="w-3.5 h-3.5 text-sky-700" aria-hidden="true" />
+              <span>Download Full Report (.txt)</span>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="p-3.5 rounded-lg border border-slate-200 bg-slate-50/70">
+              <p className="text-[11px] font-medium text-slate-500">
+                Syllabus Progress
+              </p>
+              <p className="text-lg font-bold text-slate-900 tabular-nums mt-0.5">
+                {studentReportSummary.completedModules}/
+                {studentReportSummary.totalModules} ({studentReportSummary.overallPct}%)
+              </p>
+            </div>
+            <div className="p-3.5 rounded-lg border border-sky-200 bg-sky-50/60">
+              <p className="text-[11px] font-medium text-sky-800">
+                Today&apos;s Activity
+              </p>
+              <p className="text-lg font-bold text-sky-900 tabular-nums mt-0.5">
+                {studentReportSummary.todaySubmissions.length} Tests ·{' '}
+                {studentReportSummary.todayCompletedModules} Modules
+              </p>
+            </div>
+            <div className="p-3.5 rounded-lg border border-emerald-200 bg-emerald-50/60">
+              <p className="text-[11px] font-medium text-emerald-800">
+                Module Tests Passed
+              </p>
+              <p className="text-lg font-bold text-emerald-900 tabular-nums mt-0.5">
+                {studentReportSummary.moduleTestsPassed} (80%+)
+              </p>
+            </div>
+            <div className="p-3.5 rounded-lg border border-slate-200 bg-slate-50/70">
+              <p className="text-[11px] font-medium text-slate-500">
+                Saved Study Notes
+              </p>
+              <p className="text-lg font-bold text-slate-900 tabular-nums mt-0.5">
+                {studentReportSummary.notesSavedCount} Chapters
+              </p>
+            </div>
+          </div>
+
+          {/* Subject-by-Subject Progress Table */}
+          {studentReportSummary.courseBreakdowns.length > 0 && (
+            <div className="space-y-2">
+              <h3 className="text-xs font-semibold text-slate-800">
+                Subject-by-Subject Completion ({studentReportSummary.courseBreakdowns.length} Courses)
+              </h3>
+              <div className="divide-y divide-slate-200 border border-slate-200 rounded-lg overflow-hidden">
+                {studentReportSummary.courseBreakdowns.map((c) => (
+                  <div
+                    key={c.courseId}
+                    className="px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs bg-white"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onOpenCourse(c.courseId)}
+                      className="text-left font-medium text-slate-900 hover:text-sky-700 cursor-pointer"
+                    >
+                      {c.track} — {c.title}
+                    </button>
+                    <div className="flex items-center gap-3 shrink-0">
+                      <div className="w-24 h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-sky-700"
+                          style={{ width: `${c.pct}%` }}
+                        />
+                      </div>
+                      <span className="font-mono text-slate-700 tabular-nums">
+                        {c.completed}/{c.total} ({c.pct}%)
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Achievement Badges & 5-Achievement Free Paid Course Reward (Students Only) */}
       {profile.role !== 'teacher' && (
@@ -685,6 +909,8 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
             >
               {profile.role === 'teacher'
                 ? 'Class / Level Scope'
+                : learningGoal === 'adult_science'
+                ? 'Science Track'
                 : learningGoal === 'backup'
                 ? 'Backup Experience Level (Fresher / Intermediate / Professional)'
                 : 'Enrolled Class Level (Class 1–10)'}
@@ -697,6 +923,8 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
             >
               {(profile.role === 'teacher'
                 ? GRADE_LEVEL_OPTIONS
+                : learningGoal === 'adult_science'
+                ? ADULT_SCIENCE_OPTIONS
                 : learningGoal === 'backup'
                 ? BACKUP_LEVEL_OPTIONS
                 : CLASS_ONLY_OPTIONS
@@ -709,42 +937,81 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
           </div>
 
           {profile.role !== 'teacher' && (
-            <div className="sm:col-span-2">
-              <label
-                htmlFor="prof-learning-goal"
-                className="block text-xs font-semibold text-slate-700 mb-1"
-              >
-                Learning Path (Studying in Class or Learn Backup)
-              </label>
-              <select
-                id="prof-learning-goal"
-                value={learningGoal}
-                onChange={(e) => {
-                  const nextGoal = e.target.value as LearningGoal;
-                  setLearningGoal(nextGoal);
-                  if (
-                    nextGoal === 'backup' &&
-                    gradeLevel !== 'fresher' &&
-                    gradeLevel !== 'intermediate' &&
-                    gradeLevel !== 'professional'
-                  ) {
-                    setGradeLevel('fresher');
-                  } else if (
-                    nextGoal === 'studying_in_class' &&
-                    !gradeLevel.startsWith('class-')
-                  ) {
-                    setGradeLevel('class-10');
-                  }
-                }}
-                className="w-full px-3.5 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-600"
-              >
-                <option value="studying_in_class">
-                  Studying in Class (Class 1–10 Full Syllabus &amp; Daily Tests)
-                </option>
-                <option value="backup">
-                  I Want to Learn Backup (Fresher, Intermediate or Professional)
-                </option>
-              </select>
+            <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label
+                  htmlFor="prof-learning-goal"
+                  className="block text-xs font-semibold text-slate-700 mb-1"
+                >
+                  Learning Path (Class 1–10, Adult Simple Science, or Backup)
+                </label>
+                <select
+                  id="prof-learning-goal"
+                  value={learningGoal}
+                  onChange={(e) => {
+                    const nextGoal = e.target.value as LearningGoal;
+                    setLearningGoal(nextGoal);
+                    if (nextGoal === 'adult_science') {
+                      setGradeLevel('adult-science');
+                    } else if (
+                      nextGoal === 'backup' &&
+                      gradeLevel !== 'fresher' &&
+                      gradeLevel !== 'intermediate' &&
+                      gradeLevel !== 'professional'
+                    ) {
+                      setGradeLevel('fresher');
+                    } else if (
+                      nextGoal === 'studying_in_class' &&
+                      !gradeLevel.startsWith('class-')
+                    ) {
+                      setGradeLevel('class-10');
+                    }
+                  }}
+                  className="w-full px-3.5 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-600"
+                >
+                  <option value="studying_in_class">
+                    Studying in Class (Class 1–10 Full Syllabus &amp; Daily Tests)
+                  </option>
+                  <option value="adult_science">
+                    Adult Simple Science (सरल विज्ञान · Hindi / Hinglish)
+                  </option>
+                  <option value="backup">
+                    I Want to Learn Backup (Fresher, Intermediate or Professional)
+                  </option>
+                </select>
+              </div>
+
+              {onChangeLanguageMode && (
+                <div>
+                  <span className="block text-xs font-semibold text-slate-700 mb-1">
+                    Preferred Lecture Language (Adult Simple Science)
+                  </span>
+                  <div className="inline-flex w-full rounded-lg border border-slate-300 bg-slate-100 p-1">
+                    <button
+                      type="button"
+                      onClick={() => onChangeLanguageMode('hi')}
+                      className={`flex-1 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+                        languageMode === 'hi'
+                          ? 'bg-sky-700 text-white'
+                          : 'text-slate-700 hover:text-slate-900'
+                      }`}
+                    >
+                      हिंदी (Simple Hindi)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onChangeLanguageMode('hinglish')}
+                      className={`flex-1 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+                        languageMode === 'hinglish'
+                          ? 'bg-sky-700 text-white'
+                          : 'text-slate-700 hover:text-slate-900'
+                      }`}
+                    >
+                      Hinglish (Easy Mix)
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>

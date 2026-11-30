@@ -17,6 +17,7 @@ import {
   PlayCircle,
   QrCode,
   Radio,
+  Sparkles,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -29,9 +30,14 @@ import {
   formatPriceLabel,
   GRADE_LEVEL_OPTIONS,
   GradeLevel,
+  isAdultScienceGradeLevel,
+  isBackupGradeLevel,
+  LearningGoal,
+  LectureLanguageMode,
   SOLE_TEACHER_NAME,
   TeacherPaymentConfig,
 } from '../../types/course';
+import { getAdultScienceMetaByLessonId } from '../../data/adultScienceCourses';
 import { buildAbsoluteAppUrl, buildAppPath } from '../../utils/urlRouting';
 import { FREE_COURSE_ACHIEVEMENT_TARGET } from '../../data/achievementBadges';
 import { formatUnlockNumberDisplay } from '../../utils/badgeUnlockCode';
@@ -71,6 +77,10 @@ interface CoursesPageProps {
   ) => Promise<void>;
   onDeleteCourse: (course: CourseRecord) => Promise<void>;
   onRemoveLesson: (lesson: CourseLesson) => Promise<void>;
+  studentGoal?: LearningGoal;
+  languageMode?: LectureLanguageMode;
+  onChangeLanguageMode?: (lang: LectureLanguageMode) => void;
+  onSwitchStudentGoal?: (goal: LearningGoal) => void;
 }
 
 export const CoursesPage: React.FC<CoursesPageProps> = ({
@@ -103,6 +113,10 @@ export const CoursesPage: React.FC<CoursesPageProps> = ({
   onUpdateCoursePrice,
   onDeleteCourse,
   onRemoveLesson,
+  studentGoal = 'studying_in_class',
+  languageMode = 'hi',
+  onChangeLanguageMode,
+  onSwitchStudentGoal,
 }) => {
   const [confirmDeleteCourseId, setConfirmDeleteCourseId] = useState<
     string | null
@@ -196,14 +210,39 @@ export const CoursesPage: React.FC<CoursesPageProps> = ({
           </h1>
           <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
             {isTeacher
-              ? 'Manage Class 1 to Class 10 & Backup courses, publish lecture videos, and create daily assessments.'
+              ? 'Manage Class 1 to Class 10 animated courses, Adult Simple Science (Hindi / Hinglish), & Backup study guides.'
               : showGradeTabs
-              ? 'Explore Fresher, Intermediate & Professional backup courses, watch lectures, generate AI study notes, and take daily assessments.'
-              : `Explore ${formatGradeLevelLabel(selectedGrade)} courses and modules, watch lectures, generate AI study notes, and take daily assessments.`}
+              ? 'Explore Fresher, Intermediate & Professional backup study guides, generate AI study notes, and take assessments.'
+              : isAdultScienceGradeLevel(selectedGrade)
+              ? 'बड़ों के लिए सरल शब्दों में कार्टून साइंस — हिंदी या Hinglish में देखें, क्विक क्विज़ खेलें और आसान नोट्स डाउनलोड करें।'
+              : `Explore ${formatGradeLevelLabel(selectedGrade)} all-subject courses and modules, watch animated lectures, generate AI study notes, and take assessments.`}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          {!isTeacher &&
+            !isBackupGradeLevel(selectedGrade) &&
+            studentGoal !== 'backup' &&
+            onSwitchStudentGoal && (
+              <button
+                type="button"
+                onClick={() =>
+                  onSwitchStudentGoal(
+                    studentGoal === 'adult_science'
+                      ? 'studying_in_class'
+                      : 'adult_science'
+                  )
+                }
+                className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-sky-800 bg-sky-50 hover:bg-sky-100 border border-sky-200 rounded-lg transition-colors cursor-pointer min-h-[40px] whitespace-nowrap shrink-0"
+              >
+                <Sparkles className="w-4 h-4" aria-hidden="true" />
+                <span>
+                  {studentGoal === 'adult_science'
+                    ? 'Back to Class 1–10'
+                    : 'Adult Simple Science (सरल विज्ञान)'}
+                </span>
+              </button>
+            )}
           <button
             type="button"
             onClick={onOpenCompletionBadges}
@@ -246,17 +285,51 @@ export const CoursesPage: React.FC<CoursesPageProps> = ({
 
       {/* Class / Backup Filter Bar */}
       <section aria-label="Course Curriculum Scope" className="space-y-2">
-        <div className="flex items-center justify-between text-xs text-slate-500">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
           <span className="font-semibold text-slate-700">
             {showGradeTabs && gradeOptions.length > 0
               ? isTeacher
-                ? 'Select Class (Class 1–10 & Backup Levels)'
+                ? 'Select Class (Class 1–10, Adult Science & Backup Levels)'
                 : 'Select Backup Level (Fresher, Intermediate, Professional)'
               : `Curriculum: ${formatGradeLevelLabel(selectedGrade)}`}
           </span>
-          <span className="font-mono tabular-nums">
-            Showing {filteredCourses.length} Course{filteredCourses.length === 1 ? '' : 's'}
-          </span>
+          <div className="flex items-center gap-3">
+            {(isAdultScienceGradeLevel(selectedGrade) ||
+              isAdultScienceGradeLevel(activeCourse?.gradeLevel)) &&
+              onChangeLanguageMode && (
+                <div
+                  role="group"
+                  aria-label="Adult Science Language"
+                  className="inline-flex items-center rounded-lg border border-slate-300 bg-slate-100 p-0.5"
+                >
+                  <button
+                    type="button"
+                    onClick={() => onChangeLanguageMode('hi')}
+                    className={`px-2.5 py-1 text-xs font-semibold rounded-md cursor-pointer whitespace-nowrap ${
+                      languageMode === 'hi'
+                        ? 'bg-sky-700 text-white'
+                        : 'text-slate-700 hover:text-slate-900'
+                    }`}
+                  >
+                    हिंदी
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onChangeLanguageMode('hinglish')}
+                    className={`px-2.5 py-1 text-xs font-semibold rounded-md cursor-pointer whitespace-nowrap ${
+                      languageMode === 'hinglish'
+                        ? 'bg-sky-700 text-white'
+                        : 'text-slate-700 hover:text-slate-900'
+                    }`}
+                  >
+                    Hinglish
+                  </button>
+                </div>
+              )}
+            <span className="font-mono tabular-nums">
+              Showing {filteredCourses.length} Course{filteredCourses.length === 1 ? '' : 's'}
+            </span>
+          </div>
         </div>
         <p className="text-xs text-slate-600 truncate">
           <span className="font-semibold text-slate-800">Today&apos;s Syllabus Focus:</span>{' '}
@@ -903,10 +976,16 @@ export const CoursesPage: React.FC<CoursesPageProps> = ({
                       </span>
                     </div>
                     <h3 className="text-sm sm:text-base font-semibold text-slate-900">
-                      {lesson.title}
+                      {(() => {
+                        const adultMeta = getAdultScienceMetaByLessonId(lesson.id);
+                        return adultMeta ? adultMeta.title[languageMode] : lesson.title;
+                      })()}
                     </h3>
                     <p className="text-xs text-slate-600 truncate max-w-2xl">
-                      {lesson.subtitle}
+                      {(() => {
+                        const adultMeta = getAdultScienceMetaByLessonId(lesson.id);
+                        return adultMeta ? adultMeta.subtitle[languageMode] : lesson.subtitle;
+                      })()}
                     </p>
                   </div>
 

@@ -7,6 +7,8 @@ import {
   CheckCircle2,
   Copy,
   Download,
+  Eye,
+  EyeOff,
   FileText,
   Gift,
   History,
@@ -86,6 +88,14 @@ interface ProfilePageProps {
   ) => Promise<void>;
   onSetActiveEmail: (emailId: string) => Promise<void>;
   onDeleteEmail: (emailId: string) => Promise<void>;
+  hasPasswordProvider?: boolean;
+  emailVerified?: boolean;
+  onSetOrLinkPassword?: (newPassword: string) => Promise<void>;
+  onChangePassword?: (
+    currentPassword: string,
+    newPassword: string
+  ) => Promise<void>;
+  onResendVerificationEmail?: () => Promise<void>;
 }
 
 const CURRENT_PROFESSION_SUGGESTIONS = [
@@ -131,6 +141,11 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
   onAddEmail,
   onSetActiveEmail,
   onDeleteEmail,
+  hasPasswordProvider = false,
+  emailVerified = false,
+  onSetOrLinkPassword,
+  onChangePassword,
+  onResendVerificationEmail,
 }) => {
   const [displayName, setDisplayName] = useState(profile.displayName);
   const [currentProfession, setCurrentProfession] = useState(
@@ -152,6 +167,13 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
   const [copiedCode, setCopiedCode] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [savingPassword, setSavingPassword] = useState(false);
+  const [sendingVerification, setSendingVerification] = useState(false);
 
   const badgeSummary = useMemo(
     () => evaluateUserBadges(assessmentResults, courses, getCourseStats, allLessons),
@@ -397,7 +419,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
               className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors cursor-pointer min-h-[40px]"
             >
               <LogOut className="w-4 h-4" aria-hidden="true" />
-              <span>Sign Out</span>
+              <span>Log Out</span>
             </button>
           ) : (
             <button
@@ -407,7 +429,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
               className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 disabled:bg-slate-400 rounded-lg transition-colors cursor-pointer min-h-[40px]"
             >
               <LogIn className="w-4 h-4" aria-hidden="true" />
-              <span>{authBusy ? 'Signing In...' : 'Sign In with Google'}</span>
+              <span>{authBusy ? 'Signing In...' : 'Sign In'}</span>
             </button>
           )}
         </div>
@@ -1210,6 +1232,246 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
           </button>
         </form>
       </section>
+
+      {/* Password & Account Login Security */}
+      {isSignedIn && (onSetOrLinkPassword || onChangePassword) && (
+        <section
+          aria-label="Password and Account Login Security"
+          className="bg-white border border-slate-200 rounded-xl p-6 space-y-5"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200">
+            <div className="space-y-1">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-sky-800">
+                <KeyRound className="w-4 h-4" aria-hidden="true" />
+                <span>Password &amp; Login Security</span>
+              </div>
+              <h2 className="font-display text-lg font-semibold text-slate-900">
+                {hasPasswordProvider
+                  ? 'Change Your Login Password'
+                  : 'Create a Password for Email Login'}
+              </h2>
+              <p className="text-xs text-slate-600">
+                {hasPasswordProvider
+                  ? 'लॉग आउट करने के बाद आपसे यही ईमेल और पासवर्ड पूछा जाएगा। You can update your password anytime.'
+                  : 'Add a personal password to your account so after logging out, you can log back in using your email and password.'}
+              </p>
+            </div>
+            <span
+              className={`px-2.5 py-1 text-xs font-semibold rounded-lg border whitespace-nowrap self-start sm:self-auto ${
+                hasPasswordProvider
+                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                  : 'bg-sky-50 text-sky-800 border-sky-200'
+              }`}
+            >
+              {hasPasswordProvider ? 'Password Active' : 'Google Only · Set Password'}
+            </span>
+          </div>
+
+          {!emailVerified && onResendVerificationEmail && (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-950">
+              <span>
+                Email verification status: Not verified yet ({profile.email}).
+                Verify your email anytime for extra security.
+              </span>
+              <button
+                type="button"
+                disabled={sendingVerification}
+                onClick={async () => {
+                  setErrorMessage(null);
+                  setStatusMessage(null);
+                  setSendingVerification(true);
+                  try {
+                    await onResendVerificationEmail();
+                    setStatusMessage(
+                      `Verification link sent to ${profile.email}. Check your inbox.`
+                    );
+                  } catch (err) {
+                    setErrorMessage(
+                      err instanceof Error
+                        ? err.message
+                        : 'Unable to send verification email.'
+                    );
+                  } finally {
+                    setSendingVerification(false);
+                  }
+                }}
+                className="px-3 py-1.5 text-xs font-semibold text-amber-950 bg-white hover:bg-amber-100 border border-amber-300 rounded-lg cursor-pointer whitespace-nowrap self-start sm:self-auto"
+              >
+                {sendingVerification
+                  ? 'Sending...'
+                  : 'Send Verification Email'}
+              </button>
+            </div>
+          )}
+
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setErrorMessage(null);
+              setStatusMessage(null);
+              if (newPassword.length < 6) {
+                setErrorMessage('New password must be at least 6 characters.');
+                return;
+              }
+              if (newPassword.length > 128) {
+                setErrorMessage('New password must be 128 characters or fewer.');
+                return;
+              }
+              if (newPassword !== confirmNewPassword) {
+                setErrorMessage('New passwords do not match.');
+                return;
+              }
+              if (hasPasswordProvider && !currentPassword) {
+                setErrorMessage('Please enter your current password.');
+                return;
+              }
+
+              setSavingPassword(true);
+              try {
+                if (hasPasswordProvider && onChangePassword) {
+                  await onChangePassword(currentPassword, newPassword);
+                  setStatusMessage(
+                    'Password updated! Next time you log out and log in, use your new password.'
+                  );
+                } else if (onSetOrLinkPassword) {
+                  await onSetOrLinkPassword(newPassword);
+                  setStatusMessage(
+                    'Password created! Next time you log out, you can sign back in with your email and this password.'
+                  );
+                }
+                setCurrentPassword('');
+                setNewPassword('');
+                setConfirmNewPassword('');
+              } catch (err) {
+                setErrorMessage(
+                  err instanceof Error
+                    ? err.message
+                    : 'Unable to update password right now.'
+                );
+              } finally {
+                setSavingPassword(false);
+              }
+            }}
+            className="space-y-4"
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {hasPasswordProvider && (
+                <div>
+                  <label
+                    htmlFor="prof-current-password"
+                    className="block text-xs font-semibold text-slate-700 mb-1"
+                  >
+                    Current Password
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="prof-current-password"
+                      type={showCurrentPassword ? 'text' : 'password'}
+                      autoComplete="current-password"
+                      value={currentPassword}
+                      onChange={(e) => setCurrentPassword(e.target.value)}
+                      placeholder="Current password"
+                      className="w-full pl-3.5 pr-9 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-600"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowCurrentPassword((prev) => !prev)}
+                      aria-label={
+                        showCurrentPassword
+                          ? 'Hide current password'
+                          : 'Show current password'
+                      }
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-slate-900 cursor-pointer"
+                    >
+                      {showCurrentPassword ? (
+                        <EyeOff className="w-4 h-4" aria-hidden="true" />
+                      ) : (
+                        <Eye className="w-4 h-4" aria-hidden="true" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label
+                  htmlFor="prof-new-password"
+                  className="block text-xs font-semibold text-slate-700 mb-1"
+                >
+                  New Password
+                </label>
+                <div className="relative">
+                  <input
+                    id="prof-new-password"
+                    type={showNewPassword ? 'text' : 'password'}
+                    minLength={6}
+                    maxLength={128}
+                    autoComplete="new-password"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder="Min. 6 characters"
+                    className="w-full pl-3.5 pr-9 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-600"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowNewPassword((prev) => !prev)}
+                    aria-label={
+                      showNewPassword ? 'Hide new password' : 'Show new password'
+                    }
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-slate-900 cursor-pointer"
+                  >
+                    {showNewPassword ? (
+                      <EyeOff className="w-4 h-4" aria-hidden="true" />
+                    ) : (
+                      <Eye className="w-4 h-4" aria-hidden="true" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="prof-confirm-password"
+                  className="block text-xs font-semibold text-slate-700 mb-1"
+                >
+                  Confirm New Password
+                </label>
+                <input
+                  id="prof-confirm-password"
+                  type={showNewPassword ? 'text' : 'password'}
+                  minLength={6}
+                  maxLength={128}
+                  autoComplete="new-password"
+                  value={confirmNewPassword}
+                  onChange={(e) => setConfirmNewPassword(e.target.value)}
+                  placeholder="Re-enter password"
+                  className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-600"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200">
+              <p className="text-[11px] text-slate-500">
+                When you click Log Out, your next login will require your email and password.
+              </p>
+              <button
+                type="submit"
+                disabled={savingPassword}
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-sm font-semibold text-white bg-sky-700 hover:bg-sky-800 disabled:bg-slate-400 rounded-lg transition-colors cursor-pointer min-h-[40px]"
+              >
+                <Lock className="w-4 h-4" aria-hidden="true" />
+                <span>
+                  {savingPassword
+                    ? 'Saving Password...'
+                    : hasPasswordProvider
+                    ? 'Update Password'
+                    : 'Set Password'}
+                </span>
+              </button>
+            </div>
+          </form>
+        </section>
+      )}
     </div>
   );
 };

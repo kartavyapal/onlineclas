@@ -22,6 +22,7 @@ import {
 import { VideoStage } from '../VideoStage';
 import { StudyAndQuizDeck } from '../StudyAndQuizDeck';
 import { QuickQuizModal } from '../QuickQuizModal';
+import { YouTubeUpNextPlaylist } from '../YouTubeUpNextPlaylist';
 import { FREE_COURSE_ACHIEVEMENT_TARGET } from '../../data/achievementBadges';
 import { formatUnlockNumberDisplay } from '../../utils/badgeUnlockCode';
 
@@ -107,6 +108,12 @@ export const ClassroomPage: React.FC<ClassroomPageProps> = ({
   onChangeLanguageMode,
 }) => {
   const [isQuickQuizOpen, setIsQuickQuizOpen] = React.useState(false);
+  const [isTheaterMode, setIsTheaterMode] = React.useState(false);
+  const [autoplayNext, setAutoplayNext] = React.useState(true);
+  const [seekRequest, setSeekRequest] = React.useState<{
+    seq: number;
+    sec: number;
+  } | null>(null);
   const completedCount = lessons.filter((l) => l.completed).length;
   const overallProgressPercent =
     lessons.length > 0
@@ -308,46 +315,105 @@ export const ClassroomPage: React.FC<ClassroomPageProps> = ({
           </div>
         </section>
       ) : (
-        /* Two-Zone Sandbox Layout (Video Stage + Lecture Guide & Personal Notes) */
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          <div className={activeLesson ? 'lg:col-span-7' : 'lg:col-span-12'}>
-            <VideoStage
-              activeCourse={activeCourse}
-              lessons={lessons}
-              activeLesson={activeLesson}
-              activeLessonId={activeLessonId}
-              onSelectLesson={onSelectLesson}
-              videoRef={videoRef}
-              watchedPercent={watchedPercent}
-              onVideoTimeUpdate={onVideoTimeUpdate}
-              onStreamProgress={onStreamProgress}
-              onToggleComplete={onToggleComplete}
-              isTeacher={isTeacher}
-              onRemoveLesson={onRemoveLesson}
-              onEditLessonTrim={onEditLessonTrim}
-              languageMode={languageMode}
-              onChangeLanguageMode={onChangeLanguageMode}
-              onOpenQuickQuiz={() => setIsQuickQuizOpen(true)}
-            />
-          </div>
+        /* YouTube-Style Watch Layout (Primary 16:9 Stage + Description + Notes/Test + Right Up Next Playlist) */
+        <div className="space-y-6">
+          {isTheaterMode && (
+            <div className="bg-slate-950 p-2 sm:p-4 rounded-2xl border border-slate-800 shadow-lg">
+              <div className="max-w-5xl mx-auto">
+                <VideoStage
+                  activeCourse={activeCourse}
+                  lessons={lessons}
+                  activeLesson={activeLesson}
+                  activeLessonId={activeLessonId}
+                  onSelectLesson={onSelectLesson}
+                  videoRef={videoRef}
+                  watchedPercent={watchedPercent}
+                  onVideoTimeUpdate={onVideoTimeUpdate}
+                  onStreamProgress={onStreamProgress}
+                  onToggleComplete={onToggleComplete}
+                  isTeacher={isTeacher}
+                  onRemoveLesson={onRemoveLesson}
+                  onEditLessonTrim={onEditLessonTrim}
+                  languageMode={languageMode}
+                  onChangeLanguageMode={onChangeLanguageMode}
+                  onOpenQuickQuiz={() => setIsQuickQuizOpen(true)}
+                  channelName={activeTeacherName}
+                  autoplayNext={autoplayNext}
+                  isTheaterMode={isTheaterMode}
+                  onToggleTheaterMode={() => setIsTheaterMode((v) => !v)}
+                  renderMode="playerOnly"
+                  seekRequest={seekRequest}
+                  onRequestSeek={(sec) =>
+                    setSeekRequest({ seq: Date.now(), sec })
+                  }
+                />
+              </div>
+            </div>
+          )}
 
-          {activeLesson && (
-            <div className="lg:col-span-5">
-              <StudyAndQuizDeck
-                lesson={activeLesson}
-                course={activeCourse}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <div className="lg:col-span-8 space-y-6">
+              <VideoStage
+                activeCourse={activeCourse}
+                lessons={lessons}
+                activeLesson={activeLesson}
+                activeLessonId={activeLessonId}
+                onSelectLesson={onSelectLesson}
+                videoRef={videoRef}
+                watchedPercent={watchedPercent}
+                onVideoTimeUpdate={onVideoTimeUpdate}
+                onStreamProgress={onStreamProgress}
+                onToggleComplete={onToggleComplete}
                 isTeacher={isTeacher}
+                onRemoveLesson={onRemoveLesson}
+                onEditLessonTrim={onEditLessonTrim}
                 languageMode={languageMode}
                 onChangeLanguageMode={onChangeLanguageMode}
                 onOpenQuickQuiz={() => setIsQuickQuizOpen(true)}
-                teacherAssessments={teacherAssessments}
-                studentSubmissions={studentSubmissions}
-                onSavePersonalNotes={onSavePersonalNotes}
-                onToggleComplete={onToggleComplete}
-                onSubmitModuleTest={onSubmitModuleTest}
+                channelName={activeTeacherName}
+                autoplayNext={autoplayNext}
+                isTheaterMode={isTheaterMode}
+                onToggleTheaterMode={() => setIsTheaterMode((v) => !v)}
+                renderMode={isTheaterMode ? 'metaOnly' : 'full'}
+                seekRequest={seekRequest}
+                onRequestSeek={(sec) =>
+                  setSeekRequest({ seq: Date.now(), sec })
+                }
+              />
+
+              {activeLesson && (
+                <StudyAndQuizDeck
+                  lesson={activeLesson}
+                  course={activeCourse}
+                  isTeacher={isTeacher}
+                  languageMode={languageMode}
+                  onChangeLanguageMode={onChangeLanguageMode}
+                  onOpenQuickQuiz={() => setIsQuickQuizOpen(true)}
+                  teacherAssessments={teacherAssessments}
+                  studentSubmissions={studentSubmissions}
+                  onSavePersonalNotes={onSavePersonalNotes}
+                  onToggleComplete={onToggleComplete}
+                  onSubmitModuleTest={onSubmitModuleTest}
+                />
+              )}
+            </div>
+
+            <div className="lg:col-span-4 lg:sticky lg:top-20 space-y-5">
+              <YouTubeUpNextPlaylist
+                activeCourse={activeCourse}
+                lessons={lessons}
+                activeLessonId={activeLessonId}
+                watchedPercent={watchedPercent}
+                onSelectLesson={onSelectLesson}
+                languageMode={languageMode}
+                channelName={activeTeacherName}
+                autoplayNext={autoplayNext}
+                onToggleAutoplay={() => setAutoplayNext((v) => !v)}
+                isTeacher={isTeacher}
+                onRemoveLesson={onRemoveLesson}
               />
             </div>
-          )}
+          </div>
         </div>
       )}
 

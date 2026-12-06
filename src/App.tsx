@@ -1,12 +1,23 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  createUserWithEmailAndPassword,
+  EmailAuthProvider,
   getRedirectResult,
+  linkWithCredential,
   onAuthStateChanged,
+  reauthenticateWithCredential,
+  reauthenticateWithPopup,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
   signInWithPopup,
   signInWithRedirect,
   signOut,
+  updatePassword,
+  updateProfile,
   User,
 } from 'firebase/auth';
+import { parseFirebaseAuthError } from './utils/authHelpers';
 import {
   AlertCircle,
   CheckCircle2,
@@ -317,6 +328,7 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [loggedOutNotice, setLoggedOutNotice] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
 
@@ -412,6 +424,7 @@ export default function App() {
 
   const pendingSignUpGradeRef = useRef<GradeLevel | undefined>(undefined);
   const pendingSignUpGoalRef = useRef<LearningGoal | undefined>(undefined);
+  const pendingSignUpNameRef = useRef<string | undefined>(undefined);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const progressMapRef = useRef(progressMap);
   progressMapRef.current = progressMap;
@@ -427,9 +440,13 @@ export default function App() {
 
   const isTeacher = Boolean(
     currentUser &&
+      currentUser.emailVerified &&
       (userProfile.role === 'teacher' ||
-        resolveUserRole(currentUser.email, teacherRoleConfig.teacherEmails) ===
-          'teacher')
+        resolveUserRole(
+          currentUser.email,
+          teacherRoleConfig.teacherEmails,
+          Boolean(currentUser.emailVerified)
+        ) === 'teacher')
   );
 
   const navigateToPage = (
@@ -827,10 +844,14 @@ export default function App() {
       lastSyncedCountsRef.current = null;
 
       if (user) {
+        setLoggedOutNotice(null);
+        setAuthError(null);
         let preferredGrade = pendingSignUpGradeRef.current;
         let preferredGoal = pendingSignUpGoalRef.current;
+        const preferredDisplayName = pendingSignUpNameRef.current;
         pendingSignUpGradeRef.current = undefined;
         pendingSignUpGoalRef.current = undefined;
+        pendingSignUpNameRef.current = undefined;
         try {
           if (!preferredGrade) {
             const stored = sessionStorage.getItem(SIGNUP_GRADE_SESSION_KEY);
@@ -857,7 +878,8 @@ export default function App() {
             Math.max(1, allLessons.length),
             teacherEmailsRef.current,
             preferredGrade,
-            preferredGoal
+            preferredGoal,
+            preferredDisplayName
           );
           setUserProfile(synced);
           if (synced.preferredLanguage) {
@@ -1004,7 +1026,8 @@ export default function App() {
     if (!authReady || !currentUser) return;
     const expectedRole = resolveUserRole(
       currentUser.email,
-      teacherRoleConfig.teacherEmails
+      teacherRoleConfig.teacherEmails,
+      Boolean(currentUser.emailVerified)
     );
     if (userProfile.uid === currentUser.uid && userProfile.role !== expectedRole) {
       const allLessons = latestAllLessonsRef.current;
@@ -1157,7 +1180,8 @@ export default function App() {
     lastSyncedCountsRef.current = { uid: currentUser.uid, completed, total };
     const expectedRole = resolveUserRole(
       currentUser.email,
-      teacherRoleConfig.teacherEmails
+      teacherRoleConfig.teacherEmails,
+      Boolean(currentUser.emailVerified)
     );
     syncDirectoryCompletionCounts(
       currentUser.uid,
@@ -1281,6 +1305,125 @@ export default function App() {
     }
   };
 
+  const handleEmailSignUp = async (payload: {
+    displayName: string;
+    email: string;
+    password: string;
+    gradeLevel: GradeLevel;
+    learningGoal: LearningGoal;
+  }) => {
+    setAuthBusy(true);
+    setAuthError(null);
+    setLoggedOutNotice(null);
+
+    const sanitizedGrade =
+      payload.gradeLevel && payload.gradeLevel !== 'all'
+        ? sanitizeGradeLevel(payload.gradeLevel)
+        : undefined;
+    const sanitizedGoal = sanitizeLearningGoal(payload.learningGoal);
+    const cleanedName = payload.displayName.trim().slice(0, 120);
+
+    pendingSignUpGradeRef.current = sanitizedGrade;
+    pendingSignUpGoalRef.current = sanitizedGoal;
+    pendingSignUpNameRef.current = cleanedName;
+
+    try {
+      await authPersistenceReady;
+      const cred = await createUserWithEmailAndPassword(
+        auth,
+        payload.email.trim().toLowerCase(),
+        payload.password
+      );
+      if (cleanedName) {
+        await updateProfile(cred.user, { displayName: cleanedName }).catch(
+          () => {}
+        );
+      }
+      sendEmailVerification(cred.user).catch(() => {});
+    } catch (err) {
+      pendingSignUpGradeRef.current = undefined;
+      pendingSignUpGoalRef.current = undefined;
+      pendingSignUpNameRef.current = undefined;
+      throw err;
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleEmailSignIn = async (payload: {
+    email: string;
+    password: string;
+  }) => {
+    setAuthBusy(true);
+    setAuthError(null);
+    setLoggedOutNotice(null);
+    pendingSignUpGradeRef.current = undefined;
+    pendingSignUpGoalRef.current = undefined;
+    pendingSignUpNameRef.current = undefined;
+    try {
+      await authPersistenceReady;
+      await signInWithEmailAndPassword(
+        auth,
+        payload.email.trim().toLowerCase(),
+        payload.password
+      );
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleSendPasswordReset = async (email: string) => {
+    setAuthError(null);
+    await sendPasswordResetEmail(auth, email.trim().toLowerCase());
+  };
+
+  const handleSetOrLinkPassword = async (newPassword: string) => {
+    if (!currentUser || !currentUser.email) {
+      throw new Error('You must be signed in with an email to set a password.');
+    }
+    const cred = EmailAuthProvider.credential(currentUser.email, newPassword);
+    try {
+      await linkWithCredential(currentUser, cred);
+    } catch (err: unknown) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: string }).code)
+          : '';
+      if (code === 'auth/requires-recent-login') {
+        await reauthenticateWithPopup(currentUser, googleProvider);
+        await linkWithCredential(currentUser, cred);
+        return;
+      }
+      throw new Error(parseFirebaseAuthError(err).message);
+    }
+  };
+
+  const handleChangePassword = async (
+    currentPassword: string,
+    newPassword: string
+  ) => {
+    if (!currentUser || !currentUser.email) {
+      throw new Error('You must be signed in to change your password.');
+    }
+    try {
+      const cred = EmailAuthProvider.credential(
+        currentUser.email,
+        currentPassword
+      );
+      await reauthenticateWithCredential(currentUser, cred);
+      await updatePassword(currentUser, newPassword);
+    } catch (err: unknown) {
+      throw new Error(parseFirebaseAuthError(err).message);
+    }
+  };
+
+  const handleResendVerificationEmail = async () => {
+    if (!currentUser) {
+      throw new Error('Please sign in first.');
+    }
+    await sendEmailVerification(currentUser);
+  };
+
   const handleSignOut = async () => {
     setAuthBusy(true);
     setAuthError(null);
@@ -1288,6 +1431,10 @@ export default function App() {
       await signOut(auth);
       resetSyncSessionState();
       setWatchedPercentMap({});
+      setActivePage('courses');
+      setLoggedOutNotice(
+        'आप लॉग आउट हो चुके हैं। फिर से लॉगिन करने के लिए अपना ईमेल और पासवर्ड डालें। (Logged out — enter your email and password to sign back in.)'
+      );
     } catch (err: unknown) {
       setAuthError(
         err instanceof Error ? err.message : 'Unable to sign out right now.'
@@ -2288,7 +2435,11 @@ export default function App() {
         authReady={authReady}
         authBusy={authBusy}
         authError={authError}
+        loggedOutNotice={loggedOutNotice}
         onSignIn={handleSignIn}
+        onEmailSignUp={handleEmailSignUp}
+        onEmailSignIn={handleEmailSignIn}
+        onSendPasswordReset={handleSendPasswordReset}
       />
     );
   }
@@ -2388,7 +2539,7 @@ export default function App() {
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors cursor-pointer min-h-[34px]"
                 >
                   <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Sign Out</span>
+                  <span>Log Out</span>
                 </button>
               ) : (
                 <button
@@ -2662,6 +2813,15 @@ export default function App() {
             onAddEmail={handleAddEmail}
             onSetActiveEmail={handleSetActiveEmail}
             onDeleteEmail={handleDeleteEmail}
+            hasPasswordProvider={Boolean(
+              currentUser?.providerData?.some(
+                (p) => p.providerId === 'password'
+              )
+            )}
+            emailVerified={Boolean(currentUser?.emailVerified)}
+            onSetOrLinkPassword={handleSetOrLinkPassword}
+            onChangePassword={handleChangePassword}
+            onResendVerificationEmail={handleResendVerificationEmail}
           />
         )}
 

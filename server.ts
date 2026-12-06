@@ -590,7 +590,16 @@ function getStudentCount(room: LiveRoomState): number {
 }
 
 function setupLiveWebSocket(server: http.Server) {
-  const wss = new WebSocketServer({ server, path: '/ws/live' });
+  const wss = new WebSocketServer({ noServer: true });
+
+  server.on('upgrade', (request, socket, head) => {
+    const pathname = (request.url || '').split('?')[0];
+    if (pathname === '/ws/live') {
+      wss.handleUpgrade(request, socket, head, (ws) => {
+        wss.emit('connection', ws, request);
+      });
+    }
+  });
 
   wss.on('connection', (ws) => {
     const clientId = crypto.randomBytes(8).toString('hex');
@@ -859,7 +868,15 @@ async function startServer() {
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        allowedHosts: true,
+        hmr: {
+          server,
+          path: '/__vite_hmr',
+        },
+        ...(process.env.DISABLE_HMR === 'true' ? { watch: null } : {}),
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);

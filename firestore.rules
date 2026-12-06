@@ -15,8 +15,16 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
+    // Verified Google/email users OR Firebase Email/Password users (students can start immediately after creating a password)
+    function isAuthenticatedAccount() {
+      return isSignedIn() && (
+        request.auth.token.email_verified == true ||
+        request.auth.token.firebase.sign_in_provider == 'password'
+      );
+    }
+
     function isOwner(userId) {
-      return isVerifiedUser() && request.auth.uid == userId;
+      return isAuthenticatedAccount() && request.auth.uid == userId;
     }
 
     // Permanent Primary Teacher: Kartavya Pal (kartavyapal251@gmail.com) + Appointed Co-Teachers
@@ -347,7 +355,7 @@ service cloud.firestore {
     // Non-PII Learner Directory (Viewable by Owner or Single Teacher Kartavya Pal)
     match /studentDirectory/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isTeacher());
-      allow list: if isTeacher() || (isVerifiedUser() && resource.data.uid == request.auth.uid);
+      allow list: if isTeacher() || (isAuthenticatedAccount() && resource.data.uid == request.auth.uid);
       allow create: if isValidId(userId) &&
         isOwner(userId) &&
         isValidDirectoryEntry(incoming(), userId) &&
@@ -900,8 +908,8 @@ service cloud.firestore {
 
     // Shared Course Video Modules (Managed strictly by Active Teacher; readable by signed-in learners when published)
     match /courseModules/{moduleId} {
-      allow get: if isValidId(moduleId) && isVerifiedUser() && (resource == null || resource.data.isPublished == true || isTeacher());
-      allow list: if isVerifiedUser() && (resource.data.isPublished == true || isTeacher());
+      allow get: if isValidId(moduleId) && isAuthenticatedAccount() && (resource == null || resource.data.isPublished == true || isTeacher());
+      allow list: if isAuthenticatedAccount() && (resource.data.isPublished == true || isTeacher());
       allow create: if isValidId(moduleId) &&
         isTeacher() &&
         isValidCourseModule(incoming(), moduleId) &&
@@ -973,8 +981,8 @@ service cloud.firestore {
 
     // Class 1-10 & Fresher Daily / Subject Assessments (Teacher-managed; signed-in learners read)
     match /assessments/{assessmentId} {
-      allow get: if isValidId(assessmentId) && isVerifiedUser() && (resource == null || resource.data.isPublished == true || isTeacher());
-      allow list: if isVerifiedUser() && (resource.data.isPublished == true || isTeacher());
+      allow get: if isValidId(assessmentId) && isAuthenticatedAccount() && (resource == null || resource.data.isPublished == true || isTeacher());
+      allow list: if isAuthenticatedAccount() && (resource.data.isPublished == true || isTeacher());
       allow create: if isValidId(assessmentId) &&
         isTeacher() &&
         isValidClassAssessment(incoming(), assessmentId) &&
@@ -1007,11 +1015,11 @@ service cloud.firestore {
     // Student Test Submissions (Marks arrive directly to Teachers; Teacher shares back to Student)
     match /testSubmissions/{submissionId} {
       allow get: if isValidId(submissionId) &&
-        isVerifiedUser() &&
+        isAuthenticatedAccount() &&
         (resource == null || resource.data.studentUid == request.auth.uid || isTeacher());
-      allow list: if isTeacher() || (isVerifiedUser() && resource.data.studentUid == request.auth.uid);
+      allow list: if isTeacher() || (isAuthenticatedAccount() && resource.data.studentUid == request.auth.uid);
       allow create: if isValidId(submissionId) &&
-        isVerifiedUser() &&
+        isAuthenticatedAccount() &&
         isValidTestSubmission(incoming(), submissionId) &&
         incoming().studentUid == request.auth.uid &&
         incoming().sharedWithStudent == false &&
@@ -1050,11 +1058,11 @@ service cloud.firestore {
     // Student Priced Course QR Purchases & Teacher Access Grants
     match /coursePurchases/{purchaseId} {
       allow get: if isValidId(purchaseId) &&
-        isVerifiedUser() &&
+        isAuthenticatedAccount() &&
         (resource == null || resource.data.studentUid == request.auth.uid || isTeacher());
-      allow list: if isTeacher() || (isVerifiedUser() && resource.data.studentUid == request.auth.uid);
+      allow list: if isTeacher() || (isAuthenticatedAccount() && resource.data.studentUid == request.auth.uid);
       allow create: if isValidId(purchaseId) &&
-        isVerifiedUser() &&
+        isAuthenticatedAccount() &&
         isValidCoursePurchase(incoming(), purchaseId) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
@@ -1090,7 +1098,7 @@ service cloud.firestore {
     // Curriculum, Teacher Role & Bank UPI Payment Settings (Managed strictly by Active Teacher)
     match /courseSettings/{settingId} {
       allow get: if settingId == 'hiddenBuiltIns' ||
-        (isVerifiedUser() && (settingId == 'teacherRole' || settingId == 'paymentConfig'));
+        (isAuthenticatedAccount() && (settingId == 'teacherRole' || settingId == 'paymentConfig'));
       allow list: if false;
       allow create, update: if isTeacher() &&
         incoming().updatedAt == request.time &&

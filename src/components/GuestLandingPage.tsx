@@ -5,12 +5,15 @@ import {
   Award,
   BookOpen,
   Check,
+  CheckCircle2,
   Gift,
+  KeyRound,
   LogIn,
   Radio,
   RotateCcw,
   Share2,
   Sparkles,
+  UserPlus,
 } from 'lucide-react';
 import {
   BACKUP_LEVEL_OPTIONS,
@@ -29,7 +32,7 @@ import {
   FREE_COURSE_ACHIEVEMENT_TARGET,
 } from '../data/achievementBadges';
 import { getBrandedHomeUrl } from '../utils/urlRouting';
-import { StudentClassPickerModal } from './StudentClassPickerModal';
+import { AuthModal, AuthModalTab } from './AuthModal';
 
 const HERO_STUDIO_IMAGE =
   '/src/assets/images/hero_luminacourse_studio_1795769088512.jpg';
@@ -41,10 +44,23 @@ interface GuestLandingPageProps {
   authReady: boolean;
   authBusy: boolean;
   authError: string | null;
+  loggedOutNotice?: string | null;
   onSignIn: (
     preferredGradeLevel?: GradeLevel,
     preferredLearningGoal?: LearningGoal
   ) => void;
+  onEmailSignUp: (payload: {
+    displayName: string;
+    email: string;
+    password: string;
+    gradeLevel: GradeLevel;
+    learningGoal: LearningGoal;
+  }) => Promise<void>;
+  onEmailSignIn: (payload: {
+    email: string;
+    password: string;
+  }) => Promise<void>;
+  onSendPasswordReset: (email: string) => Promise<void>;
 }
 
 function formatScheduleLabel(raw: string): string {
@@ -66,15 +82,25 @@ export const GuestLandingPage: React.FC<GuestLandingPageProps> = ({
   authReady,
   authBusy,
   authError,
+  loggedOutNotice,
   onSignIn,
+  onEmailSignUp,
+  onEmailSignIn,
+  onSendPasswordReset,
 }) => {
   const [heroImgFailed, setHeroImgFailed] = useState(false);
   const [failedBadges, setFailedBadges] = useState<Record<string, boolean>>({});
   const [copiedUrl, setCopiedUrl] = useState(false);
-  const [isSignUpModalOpen, setIsSignUpModalOpen] = useState(false);
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [authModalTab, setAuthModalTab] = useState<AuthModalTab>('login');
   const [guestGoal, setGuestGoal] =
     useState<LearningGoal>('studying_in_class');
   const [guestGrade, setGuestGrade] = useState<GradeLevel>('all');
+
+  const openAuthModal = (tab: AuthModalTab) => {
+    setAuthModalTab(tab);
+    setIsAuthModalOpen(true);
+  };
 
   const filteredCourses =
     guestGoal === 'adult_science'
@@ -149,21 +175,54 @@ export const GuestLandingPage: React.FC<GuestLandingPageProps> = ({
             </a>
           </nav>
 
-          <div className="flex items-center shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               disabled={!authReady || authBusy}
-              onClick={() => setIsSignUpModalOpen(true)}
-              className="inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-sky-700 hover:bg-sky-800 disabled:bg-slate-400 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-600 focus-visible:ring-offset-2 min-h-[40px]"
+              onClick={() => openAuthModal('login')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-800 bg-white hover:bg-slate-100 border border-slate-300 disabled:bg-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[40px]"
             >
-              <LogIn className="w-4 h-4" aria-hidden="true" />
-              <span>{authBusy ? 'Signing In...' : 'Sign Up / Sign In'}</span>
+              <KeyRound className="w-4 h-4 text-sky-700" aria-hidden="true" />
+              <span>Login</span>
+            </button>
+            <button
+              type="button"
+              disabled={!authReady || authBusy}
+              onClick={() => openAuthModal('signup')}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-sky-700 hover:bg-sky-800 disabled:bg-slate-400 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-600 focus-visible:ring-offset-2 min-h-[40px]"
+            >
+              <UserPlus className="w-4 h-4" aria-hidden="true" />
+              <span>Create Password</span>
             </button>
           </div>
         </div>
       </header>
 
       <main id="ad-top" className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-8 py-8 sm:py-12 space-y-16">
+        {loggedOutNotice && (
+          <div
+            role="status"
+            className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 bg-sky-50 border border-sky-200 rounded-xl text-xs sm:text-sm text-sky-950"
+          >
+            <div className="flex items-start gap-2.5">
+              <CheckCircle2
+                className="w-4 h-4 shrink-0 mt-0.5 text-sky-700"
+                aria-hidden="true"
+              />
+              <span>{loggedOutNotice}</span>
+            </div>
+            <button
+              type="button"
+              disabled={!authReady || authBusy}
+              onClick={() => openAuthModal('login')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-sky-700 hover:bg-sky-800 rounded-lg cursor-pointer self-start sm:self-auto whitespace-nowrap"
+            >
+              <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Enter Password to Log In</span>
+            </button>
+          </div>
+        )}
+
         {authError && (
           <div
             role="alert"
@@ -184,7 +243,7 @@ export const GuestLandingPage: React.FC<GuestLandingPageProps> = ({
               <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-slate-600">
                 <span>Gyana Pulse Academy</span>
                 <span aria-hidden="true">·</span>
-                <span>Class 1 to Class 10 &amp; Freshers</span>
+                <span>Class 1 to Class 10, Adult Science &amp; Backup</span>
                 <span aria-hidden="true">·</span>
                 <span>Teacher: {activeTeacherName}</span>
               </div>
@@ -197,7 +256,7 @@ export const GuestLandingPage: React.FC<GuestLandingPageProps> = ({
               </h1>
 
               <p className="text-base sm:text-lg text-slate-600 leading-relaxed max-w-xl">
-                Sign in with your Google account to access structured Class 1 to Class 10 and Fresher courses, join interactive live classes, practice Daily Basis Assessments, get automatic AI video study notes, and earn Achievement Badges.
+                Create your own account &amp; password (or use Google) to access structured Class 1–10 courses, Adult Simple Science, Backup fun videos, live classes, AI study notes, and Achievement Badges.
               </p>
             </div>
 
@@ -206,19 +265,28 @@ export const GuestLandingPage: React.FC<GuestLandingPageProps> = ({
                 <button
                   type="button"
                   disabled={!authReady || authBusy}
-                  onClick={() => setIsSignUpModalOpen(true)}
-                  className="inline-flex items-center justify-center gap-2.5 px-6 py-3 text-sm sm:text-base font-semibold text-white bg-sky-700 hover:bg-sky-800 disabled:bg-slate-400 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[44px]"
+                  onClick={() => openAuthModal('signup')}
+                  className="inline-flex items-center justify-center gap-2 px-5 py-3 text-sm sm:text-base font-semibold text-white bg-sky-700 hover:bg-sky-800 disabled:bg-slate-400 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[44px]"
                 >
-                  <LogIn className="w-4 h-4" aria-hidden="true" />
+                  <UserPlus className="w-4 h-4" aria-hidden="true" />
                   <span>
                     {authBusy
-                      ? 'Connecting Google Account...'
-                      : 'Sign Up with Google to Enter Classroom'}
+                      ? 'Connecting Account...'
+                      : 'Create Password & Sign Up'}
                   </span>
+                </button>
+                <button
+                  type="button"
+                  disabled={!authReady || authBusy}
+                  onClick={() => openAuthModal('login')}
+                  className="inline-flex items-center justify-center gap-2 px-5 py-3 text-sm sm:text-base font-semibold text-slate-900 bg-white hover:bg-slate-100 border border-slate-300 disabled:bg-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[44px]"
+                >
+                  <KeyRound className="w-4 h-4 text-sky-700" aria-hidden="true" />
+                  <span>Login with Password</span>
                 </button>
               </div>
               <p className="text-xs text-slate-500">
-                Guest preview shows academy highlights only. Sign in with Google to access lectures, live classes, AI notes, and certificates.
+                खुद का पासवर्ड बनाएं। लॉग आउट करने के बाद जब आप वापस आएं, तो अपना ईमेल और पासवर्ड डालकर फिर से लॉगिन कर सकते हैं।
               </p>
             </div>
           </div>
@@ -271,12 +339,7 @@ export const GuestLandingPage: React.FC<GuestLandingPageProps> = ({
             <button
               type="button"
               disabled={!authReady || authBusy}
-              onClick={() =>
-                onSignIn(
-                  guestGrade === 'all' ? 'class-10' : guestGrade,
-                  guestGoal
-                )
-              }
+              onClick={() => openAuthModal('signup')}
               className="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-xs sm:text-sm font-semibold text-white bg-sky-700 hover:bg-sky-800 disabled:bg-slate-400 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[40px]"
             >
               <LogIn className="w-4 h-4" aria-hidden="true" />
@@ -640,17 +703,17 @@ export const GuestLandingPage: React.FC<GuestLandingPageProps> = ({
             <button
               type="button"
               disabled={!authReady || authBusy}
-              onClick={() => setIsSignUpModalOpen(true)}
+              onClick={() => openAuthModal('signup')}
               className="inline-flex items-center gap-1.5 text-sm font-semibold text-sky-700 hover:text-sky-900 hover:underline cursor-pointer self-start sm:self-auto"
             >
-              <span>Sign Up to Open Classroom</span>
+              <span>Create Account to Open Classroom</span>
               <ArrowRight className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
 
           {featuredCourses.length === 0 ? (
             <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-600">
-              No featured courses for {formatGradeLevelLabel(guestGrade)} yet. Sign up with Google to view your classroom workspace.
+              No featured courses for {formatGradeLevelLabel(guestGrade)} yet. Create a password account or log in to view your classroom workspace.
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
@@ -680,11 +743,11 @@ export const GuestLandingPage: React.FC<GuestLandingPageProps> = ({
                   <button
                     type="button"
                     disabled={!authReady || authBusy}
-                    onClick={() => setIsSignUpModalOpen(true)}
+                    onClick={() => openAuthModal('login')}
                     className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-sky-800 bg-sky-50 hover:bg-sky-100 border border-sky-200 rounded-lg transition-colors cursor-pointer min-h-[38px]"
                   >
                     <LogIn className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Sign Up / Sign In to Access</span>
+                    <span>Login / Sign Up to Access</span>
                   </button>
                 </div>
               ))}
@@ -746,7 +809,7 @@ export const GuestLandingPage: React.FC<GuestLandingPageProps> = ({
                   <button
                     type="button"
                     disabled={!authReady || authBusy}
-                    onClick={() => setIsSignUpModalOpen(true)}
+                    onClick={() => openAuthModal('signup')}
                     className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[38px]"
                   >
                     <Radio className="w-3.5 h-3.5" aria-hidden="true" />
@@ -769,19 +832,30 @@ export const GuestLandingPage: React.FC<GuestLandingPageProps> = ({
               Ready to Start Learning on Gyana Pulse?
             </h2>
             <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
-              Sign up with your Google account and select your studying class (Class 1–10 or Fresher) to unlock course video lectures, automatic AI study notes, live classroom chat, achievement badges, and completion certificates.
+              Create your own password (or sign in with Google) and select your studying path (Class 1–10, Adult Simple Science, or Backup) to unlock video lectures, quizzes, AI study notes, live classroom chat, and completion certificates.
             </p>
           </div>
 
-          <button
-            type="button"
-            disabled={!authReady || authBusy}
-            onClick={() => setIsSignUpModalOpen(true)}
-            className="inline-flex items-center justify-center gap-2.5 px-6 py-3 text-sm font-semibold text-white bg-sky-700 hover:bg-sky-800 disabled:bg-slate-400 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[44px]"
-          >
-            <LogIn className="w-4 h-4" aria-hidden="true" />
-            <span>{authBusy ? 'Signing In...' : 'Sign Up / Sign In with Google'}</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-3 shrink-0">
+            <button
+              type="button"
+              disabled={!authReady || authBusy}
+              onClick={() => openAuthModal('signup')}
+              className="inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold text-white bg-sky-700 hover:bg-sky-800 disabled:bg-slate-400 rounded-lg transition-colors whitespace-nowrap cursor-pointer min-h-[44px]"
+            >
+              <UserPlus className="w-4 h-4" aria-hidden="true" />
+              <span>Create Password Account</span>
+            </button>
+            <button
+              type="button"
+              disabled={!authReady || authBusy}
+              onClick={() => openAuthModal('login')}
+              className="inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold text-slate-900 bg-white hover:bg-slate-100 border border-slate-300 disabled:bg-slate-200 rounded-lg transition-colors whitespace-nowrap cursor-pointer min-h-[44px]"
+            >
+              <KeyRound className="w-4 h-4 text-sky-700" aria-hidden="true" />
+              <span>Login with Password</span>
+            </button>
+          </div>
         </section>
       </main>
 
@@ -817,22 +891,27 @@ export const GuestLandingPage: React.FC<GuestLandingPageProps> = ({
         </div>
       </footer>
 
-      <StudentClassPickerModal
-        isOpen={isSignUpModalOpen}
-        mode="signup"
-        initialGrade={guestGrade}
+      <AuthModal
+        isOpen={isAuthModalOpen}
+        initialTab={authModalTab}
+        initialGrade={
+          guestGoal === 'adult_science'
+            ? 'adult-science'
+            : guestGrade === 'all'
+            ? 'class-10'
+            : guestGrade
+        }
         initialGoal={guestGoal}
         busy={authBusy}
-        onClose={() => setIsSignUpModalOpen(false)}
-        onConfirmClass={(grade, goal) => {
-          setGuestGrade(grade);
-          setGuestGoal(goal);
-          setIsSignUpModalOpen(false);
+        externalError={authError}
+        onClose={() => setIsAuthModalOpen(false)}
+        onEmailSignUp={onEmailSignUp}
+        onEmailSignIn={onEmailSignIn}
+        onSendPasswordReset={onSendPasswordReset}
+        onGoogleSignIn={(grade, goal) => {
+          if (grade) setGuestGrade(grade);
+          if (goal) setGuestGoal(goal);
           onSignIn(grade, goal);
-        }}
-        onDirectSignIn={() => {
-          setIsSignUpModalOpen(false);
-          onSignIn();
         }}
       />
     </div>

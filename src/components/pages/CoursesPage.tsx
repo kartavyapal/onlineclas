@@ -41,6 +41,7 @@ import { buildAbsoluteAppUrl, buildAppPath } from '../../utils/urlRouting';
 import { FREE_COURSE_ACHIEVEMENT_TARGET } from '../../data/achievementBadges';
 import { formatUnlockNumberDisplay } from '../../utils/badgeUnlockCode';
 import { getAutoUpdatedSyllabusMeta } from '../../data/classCurriculum';
+import { YouTubeVideoThumbnail } from '../YouTubeVideoThumbnail';
 
 interface CoursesPageProps {
   courses: CourseRecord[];
@@ -898,130 +899,154 @@ export const CoursesPage: React.FC<CoursesPageProps> = ({
         </section>
       )}
 
-      {/* Active Course Modules Directory */}
+      {/* Active Course Modules — YouTube Channel Video Gallery */}
       {activeCourse && activeCourseInFiltered && (
         <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
           <div className="px-5 py-4 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <BookOpen className="w-4 h-4 text-sky-700" aria-hidden="true" />
-              <h2 className="font-display text-base font-semibold text-slate-900">
-                Modules in {activeCourse.title}
-              </h2>
+            <div className="flex items-center gap-2.5">
+              <span className="w-7 h-7 rounded-full bg-red-600 text-white text-xs font-bold flex items-center justify-center shrink-0">
+                {(activeTeacherName || 'G').charAt(0).toUpperCase()}
+              </span>
+              <div>
+                <h2 className="font-display text-base font-semibold text-slate-900">
+                  Videos in {activeCourse.title}
+                </h2>
+                <p className="text-[11px] text-slate-500">
+                  {activeTeacherName} · {activeCourseLessons.length} Video Episode
+                  {activeCourseLessons.length === 1 ? '' : 's'}
+                </p>
+              </div>
             </div>
             <div className="flex items-center gap-3 text-xs">
               <span className="font-mono font-semibold text-slate-900 tabular-nums">
                 {formatPriceLabel(activeCourse.price, activeCourse.currency)}
               </span>
-              <span className="text-slate-300" aria-hidden="true">
-                ·
-              </span>
-              <span className="font-mono text-slate-500 tabular-nums">
-                {activeCourseLessons.length} Module
-                {activeCourseLessons.length === 1 ? '' : 's'}
-              </span>
+              {activeCourseLessons.length > 0 && !isActiveCourseLockedForStudent && (
+                <button
+                  type="button"
+                  onClick={() => onOpenLessonInClassroom(activeCourseLessons[0].id)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-full transition-colors cursor-pointer"
+                >
+                  <PlayCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Play All</span>
+                </button>
+              )}
             </div>
           </div>
 
           {activeCourseLessons.length === 0 ? (
-          <div className="p-8 text-center text-sm text-slate-500 space-y-3">
-            <p>No video modules in this course yet.</p>
-            {isTeacher && (
-              <button
-                type="button"
-                onClick={onOpenUploadVideo}
-                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-sky-700 hover:bg-sky-800 rounded-lg cursor-pointer"
-              >
-                <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Add First Video Module</span>
-              </button>
-            )}
-          </div>
-        ) : (
-          <div className="divide-y divide-slate-200">
-            {activeCourseLessons.map((lesson) => {
-              const canDelete = isTeacher;
-              return (
-                <div
-                  key={lesson.id}
-                  className="px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-slate-50/60"
+            <div className="p-8 text-center text-sm text-slate-500 space-y-3">
+              <p>No video modules in this course yet.</p>
+              {isTeacher && (
+                <button
+                  type="button"
+                  onClick={onOpenUploadVideo}
+                  className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-sky-700 hover:bg-sky-800 rounded-lg cursor-pointer"
                 >
-                  <div className="space-y-1 min-w-0">
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                      <span className="font-mono font-semibold tabular-nums">
-                        Module {String(lesson.order).padStart(2, '0')}
-                      </span>
-                      <span aria-hidden="true">·</span>
-                      <span>{lesson.durationLabel}</span>
-                      <span aria-hidden="true">·</span>
-                      <span
-                        className={`inline-flex items-center gap-1 font-medium ${
-                          lesson.completed ? 'text-emerald-700' : 'text-slate-600'
-                        }`}
-                      >
-                        {lesson.completed ? (
-                          <>
-                            <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-                            <span>Completed</span>
-                          </>
-                        ) : (
-                          <>
-                            <PlayCircle className="w-3.5 h-3.5" aria-hidden="true" />
-                            <span>Ready</span>
-                          </>
-                        )}
-                      </span>
-                    </div>
-                    <h3 className="text-sm sm:text-base font-semibold text-slate-900">
-                      {(() => {
-                        const adultMeta = getAdultScienceMetaByLessonId(lesson.id);
-                        return adultMeta ? adultMeta.title[languageMode] : lesson.title;
-                      })()}
-                    </h3>
-                    <p className="text-xs text-slate-600 truncate max-w-2xl">
-                      {(() => {
-                        const adultMeta = getAdultScienceMetaByLessonId(lesson.id);
-                        return adultMeta ? adultMeta.subtitle[languageMode] : lesson.subtitle;
-                      })()}
-                    </p>
-                  </div>
+                  <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Add First Video Module</span>
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
+              {activeCourseLessons.map((lesson) => {
+                const canDelete = isTeacher;
+                const adultMeta = getAdultScienceMetaByLessonId(lesson.id);
+                const videoTitle = adultMeta
+                  ? adultMeta.title[languageMode]
+                  : lesson.title;
+                const videoSubtitle = adultMeta
+                  ? adultMeta.subtitle[languageMode]
+                  : lesson.subtitle;
 
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    {isActiveCourseLockedForStudent ? (
+                return (
+                  <article
+                    key={lesson.id}
+                    className="flex flex-col justify-between gap-2.5 group"
+                  >
+                    <div className="space-y-2.5">
                       <button
                         type="button"
-                        onClick={() => onOpenUnlockCourse(activeCourse)}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-amber-700 hover:bg-amber-800 rounded-lg transition-colors cursor-pointer"
+                        onClick={() =>
+                          isActiveCourseLockedForStudent
+                            ? onOpenUnlockCourse(activeCourse)
+                            : onOpenLessonInClassroom(lesson.id)
+                        }
+                        className="block w-full text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600 rounded-lg"
                       >
-                        <Lock className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Unlock Course to Watch</span>
+                        <YouTubeVideoThumbnail
+                          lesson={lesson}
+                          course={activeCourse}
+                          languageMode={languageMode}
+                          channelName={activeTeacherName}
+                          size="md"
+                          isLocked={isActiveCourseLockedForStudent}
+                        />
                       </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => onOpenLessonInClassroom(lesson.id)}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-sky-700 hover:bg-sky-800 rounded-lg transition-colors cursor-pointer"
-                      >
-                        <span>Watch Lecture</span>
-                        <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-                      </button>
-                    )}
+
+                      <div className="flex items-start gap-2.5">
+                        <div className="w-8 h-8 rounded-full bg-slate-900 text-white text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
+                          {(activeTeacherName || 'G').charAt(0).toUpperCase()}
+                        </div>
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              isActiveCourseLockedForStudent
+                                ? onOpenUnlockCourse(activeCourse)
+                                : onOpenLessonInClassroom(lesson.id)
+                            }
+                            className="text-left block w-full cursor-pointer"
+                          >
+                            <h3 className="text-sm font-bold text-slate-900 group-hover:text-red-700 leading-snug line-clamp-2 transition-colors">
+                              {videoTitle}
+                            </h3>
+                          </button>
+                          <p className="text-xs text-slate-500 line-clamp-1">
+                            {videoSubtitle}
+                          </p>
+                          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+                            <span className="font-mono tabular-nums">
+                              EP {String(lesson.order).padStart(2, '0')}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span
+                              className={`inline-flex items-center gap-1 font-medium ${
+                                lesson.completed ? 'text-emerald-700' : 'text-slate-600'
+                              }`}
+                            >
+                              {lesson.completed ? (
+                                <>
+                                  <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+                                  <span>Watched</span>
+                                </>
+                              ) : (
+                                <span>Ready</span>
+                              )}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
 
                     {canDelete && (
-                      <button
-                        type="button"
-                        onClick={() => onRemoveLesson(lesson)}
-                        className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg transition-colors cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Delete Module</span>
-                      </button>
+                      <div className="flex justify-end pt-1">
+                        <button
+                          type="button"
+                          onClick={() => onRemoveLesson(lesson)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-md transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" aria-hidden="true" />
+                          <span>Delete</span>
+                        </button>
+                      </div>
                     )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
+                  </article>
+                );
+              })}
+            </div>
+          )}
         </section>
       )}
     </div>

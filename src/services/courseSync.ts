@@ -101,8 +101,10 @@ export function normalizeTeacherEmails(rawList?: unknown): string[] {
 
 export function resolveUserRole(
   email: string | null | undefined,
-  activeTeachers: string | string[] = cachedActiveTeacherEmails
+  activeTeachers: string | string[] = cachedActiveTeacherEmails,
+  emailVerified = false
 ): UserRole {
+  if (!emailVerified) return 'student';
   const normalized = (email || '').trim().toLowerCase();
   if (!normalized) return 'student';
   if (normalized === SOLE_TEACHER_EMAIL) return 'teacher';
@@ -148,7 +150,8 @@ export async function syncUserProfile(
   totalModules = 2,
   activeTeachers: string | string[] = cachedActiveTeacherEmails,
   preferredGradeLevel?: GradeLevel,
-  preferredLearningGoal?: LearningGoal
+  preferredLearningGoal?: LearningGoal,
+  preferredDisplayName?: string
 ): Promise<SyncUserProfileResult> {
   const uid = sanitizeId(user.uid);
   const teacherRoleRef = doc(db, 'courseSettings', 'teacherRole');
@@ -170,13 +173,18 @@ export async function syncUserProfile(
   }
   cachedActiveTeacherEmails = resolvedTeacherEmails;
 
-  const role = resolveUserRole(user.email, resolvedTeacherEmails);
+  const role = resolveUserRole(
+    user.email,
+    resolvedTeacherEmails,
+    Boolean(user.emailVerified)
+  );
   const profilePath = `users/${uid}/private/profile`;
   const dirPath = `studentDirectory/${uid}`;
   const profileRef = doc(db, 'users', uid, 'private', 'profile');
   const dirRef = doc(db, 'studentDirectory', uid);
 
   const displayName = (
+    preferredDisplayName?.trim() ||
     user.displayName ||
     user.email?.split('@')[0] ||
     (role === 'teacher' ? 'Kartavya Pal' : 'Student')
@@ -373,7 +381,11 @@ export async function updateUserProfileDetails(
   activeTeachers: string | string[] = cachedActiveTeacherEmails
 ): Promise<void> {
   const uid = sanitizeId(user.uid);
-  const role = resolveUserRole(user.email, activeTeachers);
+  const role = resolveUserRole(
+    user.email,
+    activeTeachers,
+    Boolean(user.emailVerified)
+  );
   const profilePath = `users/${uid}/private/profile`;
   const dirPath = `studentDirectory/${uid}`;
 
@@ -468,7 +480,11 @@ export async function updateUserGradeLevel(
   const uid = sanitizeId(uidRaw);
   const gradeLevel = sanitizeGradeLevel(gradeLevelRaw);
   const learningGoal = sanitizeLearningGoal(learningGoalRaw);
-  const expectedRole = resolveUserRole(auth.currentUser?.email);
+  const expectedRole = resolveUserRole(
+    auth.currentUser?.email,
+    cachedActiveTeacherEmails,
+    Boolean(auth.currentUser?.emailVerified)
+  );
   const profilePath = `users/${uid}/private/profile`;
   const dirPath = `studentDirectory/${uid}`;
 
@@ -539,7 +555,12 @@ export async function syncDirectoryCompletionCounts(
   const uid = sanitizeId(uidRaw);
   const dirRef = doc(db, 'studentDirectory', uid);
   const resolvedRole =
-    expectedRole || resolveUserRole(auth.currentUser?.email);
+    expectedRole ||
+    resolveUserRole(
+      auth.currentUser?.email,
+      cachedActiveTeacherEmails,
+      Boolean(auth.currentUser?.emailVerified)
+    );
   try {
     const snap = await getDoc(dirRef);
     if (snap.exists()) {

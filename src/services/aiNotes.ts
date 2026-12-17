@@ -1,5 +1,35 @@
 import { CourseLesson } from '../types/course';
 
+function formatReadableApiError(raw?: string, status?: number): string {
+  if (raw) {
+    const trimmed = raw.trim();
+    const jsonStart = trimmed.indexOf('{');
+    if (jsonStart >= 0) {
+      try {
+        const parsed = JSON.parse(trimmed.slice(jsonStart)) as {
+          error?: { code?: number; message?: string; status?: string };
+        };
+        if (parsed?.error?.code === 503 || parsed?.error?.status === 'UNAVAILABLE') {
+          return 'AI servers are temporarily busy due to high demand. Please wait a few seconds and click Retry.';
+        }
+        if (parsed?.error?.message) {
+          return parsed.error.message;
+        }
+      } catch {
+        // Ignore parse failure
+      }
+    }
+    if (trimmed.includes('UNAVAILABLE') || trimmed.includes('high demand')) {
+      return 'AI servers are temporarily busy due to high demand. Please wait a few seconds and click Retry.';
+    }
+    return trimmed;
+  }
+  if (status === 503) {
+    return 'AI servers are temporarily busy due to high demand. Please wait a few seconds and click Retry.';
+  }
+  return 'Failed to generate notes from this video.';
+}
+
 export async function generateAiNotesForLesson(
   lesson: CourseLesson
 ): Promise<string> {
@@ -25,7 +55,7 @@ export async function generateAiNotesForLesson(
       error?: string;
     };
     if (!res.ok || !data.notes) {
-      throw new Error(data.error || 'Failed to generate notes from this video.');
+      throw new Error(formatReadableApiError(data.error, res.status));
     }
     return data.notes;
   }
@@ -62,7 +92,7 @@ export async function generateAiNotesForLesson(
     error?: string;
   };
   if (!res.ok || !data.notes) {
-    throw new Error(data.error || 'Failed to generate notes from this video.');
+    throw new Error(formatReadableApiError(data.error, res.status));
   }
   return data.notes;
 }

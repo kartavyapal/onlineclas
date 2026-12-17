@@ -592,10 +592,21 @@ export const StudyAndQuizDeck: React.FC<StudyAndQuizDeckProps> = ({
           {aiError && (
             <div
               role="alert"
-              className="flex items-start gap-2 p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-900"
+              className="flex items-start justify-between gap-3 p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-900"
             >
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-700" aria-hidden="true" />
-              <span>{aiError}</span>
+              <div className="flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-700" aria-hidden="true" />
+                <span>{aiError}</span>
+              </div>
+              <button
+                type="button"
+                disabled={generatingAi}
+                onClick={handleGenerateAiNotes}
+                className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-red-800 bg-white hover:bg-red-100 border border-red-300 rounded-md cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                <span>Retry</span>
+              </button>
             </div>
           )}
 

@@ -298,6 +298,166 @@ function resolveConfinedVideoFile(rawVideoPath: string): {
   return { filePath: resolved, mimeType };
 }
 
+const PRIMARY_NOTES_MODEL = 'gemini-4-hydrogen';
+const FALLBACK_NOTES_MODEL = 'gemini-3.1-flash-lite';
+
+function sleepMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function parseGeminiErrorDetails(err: unknown): {
+  code?: number;
+  statusText?: string;
+  message: string;
+} {
+  const rawMessage =
+    err instanceof Error
+      ? err.message
+      : typeof err === 'string'
+      ? err
+      : 'Unable to analyze video and generate notes right now.';
+
+  const errAny = err as { status?: number; code?: number } | null;
+  let code = typeof errAny?.status === 'number'
+    ? errAny.status
+    : typeof errAny?.code === 'number'
+    ? errAny.code
+    : undefined;
+  let statusText: string | undefined;
+  let message = rawMessage;
+
+  const trimmed = rawMessage.trim();
+  const jsonStart = trimmed.indexOf('{');
+  if (jsonStart >= 0) {
+    try {
+      const parsed = JSON.parse(trimmed.slice(jsonStart)) as {
+        error?: { code?: number; message?: string; status?: string };
+      };
+      if (parsed?.error) {
+        if (typeof parsed.error.code === 'number') code = parsed.error.code;
+        if (typeof parsed.error.status === 'string') statusText = parsed.error.status;
+        if (typeof parsed.error.message === 'string' && parsed.error.message.trim()) {
+          message = parsed.error.message.trim();
+        }
+      }
+    } catch {
+      // Keep rawMessage when not JSON
+    }
+  }
+
+  return { code, statusText, message };
+}
+
+function isTransientGeminiError(err: unknown): boolean {
+  const details = parseGeminiErrorDetails(err);
+  if (
+    details.code === 429 ||
+    details.code === 500 ||
+    details.code === 502 ||
+    details.code === 503 ||
+    details.code === 504
+  ) {
+    return true;
+  }
+  const combined = `${details.statusText || ''} ${details.message}`.toUpperCase();
+  return (
+    combined.includes('UNAVAILABLE') ||
+    combined.includes('HIGH DEMAND') ||
+    combined.includes('OVERLOADED') ||
+    combined.includes('RESOURCE_EXHAUSTED') ||
+    combined.includes('TRY AGAIN LATER') ||
+    combined.includes('INTERNAL') ||
+    combined.includes('ETIMEDOUT') ||
+    combined.includes('ECONNRESET') ||
+    combined.includes('FETCH FAILED')
+  );
+}
+
+function formatReadableGeminiHttpError(err: unknown): {
+  status: number;
+  error: string;
+} {
+  const details = parseGeminiErrorDetails(err);
+  const combined = `${details.statusText || ''} ${details.message}`.toUpperCase();
+
+  if (
+    details.code === 403 ||
+    combined.includes('API KEY') ||
+    combined.includes('PERMISSION_DENIED') ||
+    combined.includes('API_KEY_INVALID')
+  ) {
+    return {
+      status: 403,
+      error:
+        'Gemini API key permission issue. Please check your GEMINI_API_KEY in Settings > Secrets.',
+    };
+  }
+
+  if (details.code === 429 || combined.includes('RESOURCE_EXHAUSTED')) {
+    return {
+      status: 429,
+      error:
+        'AI rate limit reached right now. Please wait a few seconds and try again.',
+    };
+  }
+
+  if (
+    details.code === 503 ||
+    combined.includes('UNAVAILABLE') ||
+    combined.includes('HIGH DEMAND') ||
+    combined.includes('OVERLOADED')
+  ) {
+    return {
+      status: 503,
+      error:
+        'AI model is temporarily experiencing high demand. We retried automatically—please wait a few seconds and click Retry.',
+    };
+  }
+
+  return {
+    status:
+      details.code && details.code >= 400 && details.code < 600
+        ? details.code
+        : 500,
+    error: details.message,
+  };
+}
+
+async function generateContentWithRetryAndFallback(
+  ai: GoogleGenAI,
+  buildRequest: (model: string) => Parameters<GoogleGenAI['models']['generateContent']>[0]
+): Promise<GenerateContentResponse> {
+  const modelPlan = [
+    { model: PRIMARY_NOTES_MODEL, maxAttempts: 3 },
+    { model: FALLBACK_NOTES_MODEL, maxAttempts: 2 },
+  ];
+
+  let lastError: unknown;
+
+  for (const plan of modelPlan) {
+    for (let attempt = 1; attempt <= plan.maxAttempts; attempt += 1) {
+      try {
+        return await ai.models.generateContent(buildRequest(plan.model));
+      } catch (err: unknown) {
+        lastError = err;
+        if (!isTransientGeminiError(err)) {
+          throw err;
+        }
+        const isLastAttemptForModel = attempt === plan.maxAttempts;
+        if (!isLastAttemptForModel) {
+          const jitter = Math.floor(Math.random() * 350);
+          const delayMs = 900 * Math.pow(2, attempt - 1) + jitter;
+          await sleepMs(delayMs);
+        } else {
+          await sleepMs(450);
+        }
+      }
+    }
+  }
+
+  throw lastError;
+}
+
 async function generateNotesFromLocalVideoFile(
   ai: GoogleGenAI,
   filePath: string,
@@ -310,8 +470,8 @@ async function generateNotesFromLocalVideoFile(
   // Use inlineData for files <= 15 MB for fast zero-poll generation
   if (sizeBytes <= 15 * 1024 * 1024) {
     const base64Data = fs.readFileSync(filePath).toString('base64');
-    const response: GenerateContentResponse = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
+    const response = await generateContentWithRetryAndFallback(ai, (model) => ({
+      model,
       contents: {
         parts: [
           {
@@ -326,7 +486,7 @@ async function generateNotesFromLocalVideoFile(
       config: {
         systemInstruction,
       },
-    });
+    }));
     return (response.text || '').trim();
   }
 
@@ -349,13 +509,13 @@ async function generateNotesFromLocalVideoFile(
       throw new Error('Video processing timed out before generating notes.');
     }
 
-    const response: GenerateContentResponse = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
+    const response = await generateContentWithRetryAndFallback(ai, (model) => ({
+      model,
       contents: {
         parts: [
           {
             fileData: {
-              fileUri: activeFile.uri,
+              fileUri: activeFile.uri!,
               mimeType,
             },
           },
@@ -365,7 +525,7 @@ async function generateNotesFromLocalVideoFile(
       config: {
         systemInstruction,
       },
-    });
+    }));
 
     return (response.text || '').trim();
   } finally {
@@ -463,9 +623,10 @@ app.post('/api/generate-video-notes', (req, res) => {
           systemInstruction
         );
       } else if (/^[a-zA-Z0-9_\-]{11}$/.test(mediaKey)) {
-        const response: GenerateContentResponse =
-          await ai.models.generateContent({
-            model: 'gemini-4-hydrogen',
+        const response = await generateContentWithRetryAndFallback(
+          ai,
+          (model) => ({
+            model,
             contents: {
               parts: [
                 {
@@ -479,7 +640,8 @@ app.post('/api/generate-video-notes', (req, res) => {
             config: {
               systemInstruction,
             },
-          });
+          })
+        );
         notesText = (response.text || '').trim();
       } else {
         return res.status(400).json({
@@ -498,17 +660,9 @@ app.post('/api/generate-video-notes', (req, res) => {
         notes: notesText.slice(0, 9500),
       });
     } catch (err: unknown) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : 'Unable to analyze video and generate notes right now.';
       console.error('AI video notes generation error:', err);
-      const status = msg.includes('API key') || msg.includes('PERMISSION_DENIED')
-        ? 403
-        : msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED')
-        ? 429
-        : 500;
-      return res.status(status).json({ error: msg });
+      const formatted = formatReadableGeminiHttpError(err);
+      return res.status(formatted.status).json({ error: formatted.error });
     } finally {
       if (tempFilePath && fs.existsSync(tempFilePath)) {
         fs.unlink(tempFilePath, () => {});
